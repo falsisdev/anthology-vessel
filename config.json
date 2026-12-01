@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Anthology (Vessel)",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Anthology (Vessel) - Merkezi Eklenti, API, URL ve Sağlayıcı Yapılandırması",
   "branding": {
     "name": "Anthology",
@@ -44,17 +44,17 @@
         "base_number": 246
       },
       "ardasports": {
-        "base": "https://selcuksporkral2.cc"
+        "base": "https://selcuksporkral4.cc"
       },
       "alemdarsport": {
         "base": "https://alemdarsport.cfd"
       },
       "mahsunsports": {
-        "base": "https://mahsunsports58.xyz",
+        "base": "https://mahsunsports63.xyz",
         "landing": "https://mahsunsports.com"
       },
       "papazsports": {
-        "base": "https://www.papazsports1033.pro"
+        "base": "https://www.papazsports1040.pro"
       },
       "kool": {
         "base": "https://kool.ws"
@@ -77,8 +77,10 @@
         "vidmody_player": "https://ha.vixolity.com"
       },
       "hdfilmizle": {
-        "base": "https://www.hdfilmizle.ink",
+        "base": "https://www.hdfilmizle.live",
         "bases": [
+          "https://www.hdfilmizle.live",
+          "https://www.hdfilmizle.to",
           "https://www.hdfilmizle.ink",
           "https://www.hdfilmizle.vip"
         ]
@@ -120,7 +122,7 @@
         "player": "https://player.dizibak.net"
       },
       "dizimom": {
-        "base": "https://ddizimom.icu"
+        "base": "https://ddizimom.biz"
       },
       "diziyou": {
         "base": "https://diziyou.net",

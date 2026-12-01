@@ -25,10 +25,17 @@ import { createStream, inferStreamKind } from "./shared/core/quality.ts";
 import {
   absoluteUrl,
   decodeHtmlEntities,
+  extractYear,
   slugify,
+  titleSimilarity,
   ultraClean,
 } from "./shared/core/text.ts";
-import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
+import {
+  resolveTmdbIdentity,
+  tmdbGet,
+  tmdbGetSeasonEpisodes,
+  tmdbPoster,
+} from "./shared/core/tmdb.ts";
 import { searchOfficialYouTubeEpisode } from "./shared/extractors/youtube.ts";
 
 interface NetworkBases {
@@ -98,6 +105,191 @@ function titleFromSlug(slug: string): string {
     .replace(/-/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase())
     .trim();
+}
+
+function isJunkShowTitle(raw: string): boolean {
+  const cleaned = raw.replace(/\s+/g, " ").trim();
+  if (!cleaned || cleaned.length < 2) return true;
+  return /^(?:t[üu]m\s+b[öo]l[üu]mler|b[öo]l[üu]mler|sayfa\s+bulunamad[ıi]|ortak\s+yay[ıi]n|ar[şs][iİı]v|diziler|dizi\s*[iİı]zle|fragmanlar|programlar|yay[ıi]n\s*ak[ıi][şs][ıi]|tv2|teve2|kanal\s*d|show\s*tv|star\s*tv|now\s*tv|atv|undefined|null)$/i.test(
+    cleaned,
+  );
+}
+
+function toTurkishTitleCase(raw: string): string {
+  const hasLower = /[a-zçğıöşü]/.test(raw);
+  if (hasLower) return raw;
+  return raw
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ""))
+    .join(" ");
+}
+
+function cleanShowHeading(raw: string, fallbackSlug: string): string {
+  let cleaned = decodeHtmlEntities(raw)
+    .replace(/\s+/g, " ")
+    .replace(/^(?:NOW\s*\|\s*Dizi\s*İzle\s*[-–|:]\s*|B[öo]l[üu]mler\s*[-–|:]\s*|Yeni\s*[–-]\s*)/i, "")
+    .replace(/\s*(?:\|\s*(?:Star\s*TV|NOW|Show\s*TV|Kanal\s*D|atv|tv2|teve2)|[-–]\s*(?:Show\s*TV|Kanal\s*D(?:\s+ile\s+Dizi\s+[İI]zle)?|Star\s*TV|tv2|teve2|atv)).*$/i, "")
+    .replace(/\s+(?:B[öo]l[üu]mleri|D[İI]Z[İI]S[İI]|[İI]zle)\s*$/i, "")
+    .replace(/\s*(?:\.\.\.|…)+\s*$/g, "")
+    .trim();
+  if (!cleaned || isJunkShowTitle(cleaned)) {
+    return titleFromSlug(fallbackSlug);
+  }
+  return toTurkishTitleCase(cleaned);
+}
+
+function extractShowTitleFromDoc(
+  doc: ReturnType<typeof html.parse>,
+  fallbackSlug: string,
+): string {
+  const candidates = [
+    doc.selectOne("h1.program-title, .program-title h1, .program-title")?.text() ?? "",
+    doc.selectOne("h1")?.text() ?? "",
+    doc.selectOne('meta[property="og:title"]')?.attr("content") ?? "",
+    doc.selectOne("title")?.text() ?? "",
+  ];
+  for (const cand of candidates) {
+    const cleaned = decodeHtmlEntities(cand)
+      .replace(/\s+/g, " ")
+      .replace(/^(?:NOW\s*\|\s*Dizi\s*İzle\s*[-–|:]\s*|B[öo]l[üu]mler\s*[-–|:]\s*|Yeni\s*[–-]\s*)/i, "")
+      .replace(/\s*(?:\|\s*(?:Star\s*TV|NOW|Show\s*TV|Kanal\s*D|atv|tv2|teve2)|[-–]\s*(?:Show\s*TV|Kanal\s*D(?:\s+ile\s+Dizi\s+[İI]zle)?|Star\s*TV|tv2|teve2|atv)).*$/i, "")
+      .replace(/\s+(?:B[öo]l[üu]mleri|D[İI]Z[İI]S[İI]|[İI]zle)\s*$/i, "")
+      .replace(/\s*(?:\.\.\.|…)+\s*$/g, "")
+      .trim();
+    if (cleaned && !isJunkShowTitle(cleaned)) {
+      return toTurkishTitleCase(cleaned);
+    }
+  }
+  return titleFromSlug(fallbackSlug);
+}
+
+interface TmdbTvSearchItem {
+  id: number;
+  name?: string;
+  original_name?: string;
+  first_air_date?: string;
+  poster_path?: string | null;
+  origin_country?: string[];
+  original_language?: string;
+}
+
+async function searchTurkishTvOnTmdb(query: string): Promise<TmdbTvSearchItem | null> {
+  const q = query.trim();
+  if (!q || isJunkShowTitle(q)) return null;
+  const res = await tmdbGet<{ results?: TmdbTvSearchItem[] }>("/search/tv", {
+    query: q,
+    language: "tr-TR",
+    page: 1,
+  });
+  const list = res?.results ?? [];
+  if (list.length === 0) return null;
+
+  let best: TmdbTvSearchItem | null = null;
+  let bestScore = -1;
+  for (const item of list) {
+    const candTitle = item.name ?? item.original_name ?? "";
+    if (!candTitle) continue;
+    const sim = Math.max(
+      titleSimilarity(q, candTitle),
+      titleSimilarity(q, item.original_name ?? ""),
+    );
+    const isTr =
+      item.original_language === "tr" ||
+      (item.origin_country ?? []).some((c) => c.toUpperCase() === "TR");
+    if (!isTr && sim < 0.72) continue;
+    const score = sim + (isTr ? 0.35 : 0) + (item.poster_path ? 0.05 : 0);
+    if (score > bestScore && sim >= 0.45) {
+      bestScore = score;
+      best = item;
+    }
+  }
+  return best;
+}
+
+async function enrichNetworkDetailWithTmdb(
+  nativeId: string,
+  rawTitle: string,
+  slug: string,
+  networkFallbackPoster: string | undefined,
+  episodes: Episode[],
+): Promise<MediaDetail> {
+  const cleanTitle = cleanShowHeading(rawTitle, slug);
+  const slugTitle = titleFromSlug(slug);
+
+  let hit = await searchTurkishTvOnTmdb(cleanTitle);
+  if (!hit && slugTitle && ultraClean(slugTitle) !== ultraClean(cleanTitle)) {
+    hit = await searchTurkishTvOnTmdb(slugTitle);
+  }
+  const identity = hit
+    ? await resolveTmdbIdentity(`series:${hit.id}`, "series").catch(() => null)
+    : null;
+
+  if (!identity) {
+    return {
+      nativeId,
+      type: "series",
+      title: cleanTitle,
+      poster: networkFallbackPoster,
+      backdrop: networkFallbackPoster,
+      episodes,
+    };
+  }
+
+  const seasonNumbers = Array.from(
+    new Set(episodes.map((ep) => ep.season).filter((s) => s > 0)),
+  ).slice(0, 8);
+  const tmdbEpMap = new Map<string, Episode>();
+  if (seasonNumbers.length > 0) {
+    const seasonResults = await Promise.all(
+      seasonNumbers.map((sNum) =>
+        tmdbGetSeasonEpisodes(identity.tmdbId, sNum, (s, e) => `${s}:${e}`).catch(() => []),
+      ),
+    );
+    for (const list of seasonResults) {
+      for (const epMeta of list) {
+        tmdbEpMap.set(`${epMeta.season}:${epMeta.episode}`, epMeta);
+      }
+    }
+  }
+
+  const enrichedEpisodes: Episode[] = episodes.map((ep) => {
+    const meta = tmdbEpMap.get(`${ep.season}:${ep.episode}`);
+    if (!meta) return ep;
+    const hasCustomName =
+      meta.title &&
+      !/^\d+\.\s*b[öo]l[üu]m$/i.test(meta.title) &&
+      !/^episode\s+\d+$/i.test(meta.title);
+    return {
+      ...ep,
+      title: hasCustomName ? `${ep.episode}. Bölüm • ${meta.title}` : ep.title,
+      overview: meta.overview ?? ep.overview,
+      thumbnail: meta.thumbnail ?? ep.thumbnail,
+      airDate: meta.airDate ?? ep.airDate,
+    };
+  });
+
+  const poster = identity.poster ?? networkFallbackPoster;
+  const backdrop = identity.backdrop ?? identity.poster ?? networkFallbackPoster;
+
+  return {
+    nativeId,
+    type: "series",
+    title: identity.title || cleanTitle,
+    originalTitle: identity.originalTitle,
+    year: identity.year,
+    synopsis: identity.synopsis,
+    poster,
+    backdrop,
+    genres: identity.genres.length > 0 ? identity.genres : ["Yerli Dizi"],
+    rating: identity.rating,
+    externalIds: {
+      tmdb: identity.tmdbId,
+      imdb: identity.imdbId,
+    },
+    seasons: identity.seasons.length > 0 ? identity.seasons : undefined,
+    episodes: enrichedEpisodes,
+  };
 }
 
 /* ==================== STREAM RESOLVERS ==================== */
@@ -487,11 +679,8 @@ async function fetchShowHomeShows(showBase: string): Promise<MediaSummary[]> {
     if (!slug || JUNK_SLUGS.has(slug)) continue;
     const key = showId ? `${slug}/${showId}` : slug;
     const img = a.selectOne("img") ?? a.parent()?.selectOne("img");
-    const title = decodeHtmlEntities(
-      a.attr("title") || img?.attr("alt") || a.text() || titleFromSlug(slug),
-    )
-      .replace(/\s+/g, " ")
-      .trim();
+    const rawCardTitle = a.attr("title") || img?.attr("alt") || a.text() || titleFromSlug(slug);
+    const title = cleanShowHeading(rawCardTitle, slug);
     if (!title || title.length < 2) continue;
     const rawPoster = img?.attr("data-src") || img?.attr("src");
     const poster = rawPoster && !rawPoster.startsWith("data:") ? absoluteUrl(showBase, rawPoster) : undefined;
@@ -519,9 +708,10 @@ async function fetchKanalDHomeShows(kanaldBase: string): Promise<MediaSummary[]>
     if (!slug || JUNK_SLUGS.has(slug) || slug.includes("yayin") || slug.includes("haber")) continue;
     const img = a.selectOne("img");
     if (!img) continue;
-    const title = decodeHtmlEntities(img.attr("alt") || a.attr("title") || a.text() || titleFromSlug(slug))
-      .replace(/\s+/g, " ")
-      .trim();
+    const title = cleanShowHeading(
+      img.attr("alt") || a.attr("title") || a.text() || titleFromSlug(slug),
+      slug,
+    );
     if (!title || title.length < 2) continue;
     const rawPoster = img.attr("data-src") || img.attr("src");
     const poster = rawPoster && !rawPoster.startsWith("data:") ? absoluteUrl(kanaldBase, rawPoster) : undefined;
@@ -546,9 +736,10 @@ async function fetchStarHomeShows(starBase: string): Promise<MediaSummary[]> {
     const slug = m?.[1] ?? "";
     if (!slug || JUNK_SLUGS.has(slug)) continue;
     const img = a.selectOne("img") ?? a.parent()?.selectOne("img");
-    const title = decodeHtmlEntities(a.attr("title") || img?.attr("alt") || a.text() || titleFromSlug(slug))
-      .replace(/\s+/g, " ")
-      .trim();
+    const title = cleanShowHeading(
+      a.attr("title") || img?.attr("alt") || a.text() || titleFromSlug(slug),
+      slug,
+    );
     if (!title || title.length < 2) continue;
     const rawPoster = img?.attr("data-src") || img?.attr("src");
     const poster = rawPoster && !rawPoster.startsWith("data:") ? absoluteUrl(starBase, rawPoster) : undefined;
@@ -576,9 +767,10 @@ async function fetchAtvHomeShows(atvBase: string): Promise<MediaSummary[]> {
     if (!slug || JUNK_SLUGS.has(slug) || slug.includes("haber") || slug.includes("program")) continue;
     const img = a.selectOne("img") ?? a.parent()?.selectOne("img");
     if (!img) continue;
-    const title = decodeHtmlEntities(img.attr("alt") || a.attr("title") || a.text() || titleFromSlug(slug))
-      .replace(/\s+/g, " ")
-      .trim();
+    const title = cleanShowHeading(
+      img.attr("alt") || a.attr("title") || a.text() || titleFromSlug(slug),
+      slug,
+    );
     if (!title || title.length < 2) continue;
     const rawPoster = img.attr("data-src") || img.attr("src");
     const poster = rawPoster && !rawPoster.startsWith("data:") ? absoluteUrl(atvBase, rawPoster) : undefined;
@@ -603,9 +795,10 @@ async function fetchTv2HomeShows(tv2Base: string): Promise<MediaSummary[]> {
     const slug = m?.[1] ?? "";
     if (!slug || JUNK_SLUGS.has(slug)) continue;
     const img = a.selectOne("img") ?? a.parent()?.selectOne("img");
-    const title = decodeHtmlEntities(a.attr("title") || img?.attr("alt") || a.text() || titleFromSlug(slug))
-      .replace(/\s+/g, " ")
-      .trim();
+    const title = cleanShowHeading(
+      a.attr("title") || img?.attr("alt") || a.text() || titleFromSlug(slug),
+      slug,
+    );
     if (!title || title.length < 2) continue;
     const rawPoster = img?.attr("data-src") || img?.attr("src");
     const poster = rawPoster && !rawPoster.startsWith("data:") ? absoluteUrl(tv2Base, rawPoster) : undefined;
@@ -695,8 +888,22 @@ export default definePlugin({
         ...all.atv,
         ...all.tv2,
       ];
-      const matched = combined.filter((s) => ultraClean(s.title).includes(qClean));
-      return { items: dedupeMediaSummaries(matched), hasMore: false };
+      const matched = dedupeMediaSummaries(
+        combined.filter((s) => ultraClean(s.title).includes(qClean)),
+      );
+      const enriched = await Promise.all(
+        matched.slice(0, 12).map(async (item) => {
+          const hit = await searchTurkishTvOnTmdb(item.title).catch(() => null);
+          if (!hit) return item;
+          return {
+            ...item,
+            title: hit.name || item.title,
+            year: extractYear(hit.first_air_date) ?? item.year,
+            poster: tmdbPoster(hit.poster_path) ?? item.poster,
+          };
+        }),
+      );
+      return { items: [...enriched, ...matched.slice(12)], hasMore: false };
     } catch (err) {
       rethrowIfDomainBlocked(err);
       return { items: [], hasMore: false };
@@ -715,7 +922,7 @@ export default definePlugin({
       });
       if (!showHtml) throw new Error(`NOW TV dizisi açılamadı: ${slug}`);
       const doc = html.parse(showHtml);
-      const title = decodeHtmlEntities(doc.selectOne("h1")?.text() || titleFromSlug(slug)).trim();
+      const title = extractShowTitleFromDoc(doc, slug);
       const poster = doc.selectOne('meta[property="og:image"]')?.attr("content") ?? undefined;
       let maxEp = 0;
       for (const a of doc.select(`a[href*="/${slug}/bolum/"]`)) {
@@ -723,7 +930,7 @@ export default definePlugin({
         if (m?.[1]) maxEp = Math.max(maxEp, Number.parseInt(m[1], 10));
       }
       const episodes = buildSequentialEpisodes("now", slug, maxEp || 10);
-      return { nativeId, type: "series", title, poster, backdrop: poster, episodes };
+      return enrichNetworkDetailWithTmdb(nativeId, title, slug, poster, episodes);
     }
 
     if (net === "show") {
@@ -739,7 +946,7 @@ export default definePlugin({
           : null);
       if (!showHtml) throw new Error(`Show TV dizisi açılamadı: ${slug}`);
       const doc = html.parse(showHtml);
-      const title = decodeHtmlEntities(doc.selectOne("h1")?.text() || titleFromSlug(cleanSlug)).trim();
+      const title = extractShowTitleFromDoc(doc, cleanSlug);
       const poster = doc.selectOne('meta[property="og:image"]')?.attr("content") ?? undefined;
       const explicit = new Map<number, Episode>();
       let maxEp = 0;
@@ -760,28 +967,34 @@ export default definePlugin({
         }
       }
       const episodes = buildSequentialEpisodes("show", slug, maxEp || 1, explicit);
-      return { nativeId, type: "series", title, poster, backdrop: poster, episodes };
+      return enrichNetworkDetailWithTmdb(nativeId, title, cleanSlug, poster, episodes);
     }
 
     if (net === "kanald") {
-      const showHtml =
-        (await fetchText(`${bases.kanald}/${slug}/bolumler`, {
+      const [episodesHtml, mainHtml] = await Promise.all([
+        fetchText(`${bases.kanald}/${slug}/bolumler`, {
           headers: buildHeaders(`${bases.kanald}/`),
-        })) ??
-        (await fetchText(`${bases.kanald}/${slug}`, {
+        }),
+        fetchText(`${bases.kanald}/${slug}`, {
           headers: buildHeaders(`${bases.kanald}/`),
-        }));
-      if (!showHtml) throw new Error(`Kanal D dizisi açılamadı: ${slug}`);
-      const doc = html.parse(showHtml);
-      const title = decodeHtmlEntities(doc.selectOne("h1")?.text() || titleFromSlug(slug)).trim();
-      const poster = doc.selectOne('meta[property="og:image"]')?.attr("content") ?? undefined;
+        }),
+      ]);
+      const primaryHtml = episodesHtml ?? mainHtml;
+      if (!primaryHtml) throw new Error(`Kanal D dizisi açılamadı: ${slug}`);
+      const epDoc = html.parse(primaryHtml);
+      const mainDoc = mainHtml ? html.parse(mainHtml) : epDoc;
+      const title = extractShowTitleFromDoc(mainDoc, slug);
+      const poster =
+        mainDoc.selectOne('meta[property="og:image"]')?.attr("content") ??
+        epDoc.selectOne('meta[property="og:image"]')?.attr("content") ??
+        undefined;
       let maxEp = 0;
-      for (const a of doc.select('a[href*="/bolumler/"]')) {
+      for (const a of epDoc.select('a[href*="/bolumler/"]')) {
         const m = /-(\d+)-bolum/i.exec(a.attr("href") ?? "");
         if (m?.[1]) maxEp = Math.max(maxEp, Number.parseInt(m[1], 10));
       }
       const episodes = buildSequentialEpisodes("kanald", slug, maxEp || 1);
-      return { nativeId, type: "series", title, poster, backdrop: poster, episodes };
+      return enrichNetworkDetailWithTmdb(nativeId, title, slug, poster, episodes);
     }
 
     if (net === "star") {
@@ -790,7 +1003,7 @@ export default definePlugin({
       });
       if (!showHtml) throw new Error(`Star TV dizisi açılamadı: ${slug}`);
       const doc = html.parse(showHtml);
-      const title = decodeHtmlEntities(doc.selectOne("h1")?.text() || titleFromSlug(slug)).trim();
+      const title = extractShowTitleFromDoc(doc, slug);
       const poster = doc.selectOne('meta[property="og:image"]')?.attr("content") ?? undefined;
       let maxEp = 0;
       for (const a of doc.select('a[href*="/bolumler/"]')) {
@@ -798,7 +1011,7 @@ export default definePlugin({
         if (m?.[1]) maxEp = Math.max(maxEp, Number.parseInt(m[1], 10));
       }
       const episodes = buildSequentialEpisodes("star", slug, maxEp || 1);
-      return { nativeId, type: "series", title, poster, backdrop: poster, episodes };
+      return enrichNetworkDetailWithTmdb(nativeId, title, slug, poster, episodes);
     }
 
     if (net === "atv") {
@@ -807,7 +1020,7 @@ export default definePlugin({
       });
       if (!showHtml) throw new Error(`ATV dizisi açılamadı: ${slug}`);
       const doc = html.parse(showHtml);
-      const title = decodeHtmlEntities(doc.selectOne("h1")?.text() || titleFromSlug(slug)).trim();
+      const title = extractShowTitleFromDoc(doc, slug);
       const poster = doc.selectOne('meta[property="og:image"]')?.attr("content") ?? undefined;
       let maxEp = 0;
       for (const a of doc.select(`a[href*="/${slug}/"][href*="-bolum"]`)) {
@@ -815,7 +1028,7 @@ export default definePlugin({
         if (m?.[1]) maxEp = Math.max(maxEp, Number.parseInt(m[1], 10));
       }
       const episodes = buildSequentialEpisodes("atv", slug, maxEp || 1);
-      return { nativeId, type: "series", title, poster, backdrop: poster, episodes };
+      return enrichNetworkDetailWithTmdb(nativeId, title, slug, poster, episodes);
     }
 
     if (net === "tv2") {
@@ -828,7 +1041,7 @@ export default definePlugin({
         }));
       if (!showHtml) throw new Error(`teve2 dizisi açılamadı: ${slug}`);
       const doc = html.parse(showHtml);
-      const title = decodeHtmlEntities(doc.selectOne("h1")?.text() || titleFromSlug(slug)).trim();
+      const title = extractShowTitleFromDoc(doc, slug);
       const poster = doc.selectOne('meta[property="og:image"]')?.attr("content") ?? undefined;
       let maxEp = 0;
       for (const a of doc.select('a[href*="-bolum"]')) {
@@ -836,7 +1049,7 @@ export default definePlugin({
         if (m?.[1]) maxEp = Math.max(maxEp, Number.parseInt(m[1], 10));
       }
       const episodes = buildSequentialEpisodes("tv2", slug, maxEp || 1);
-      return { nativeId, type: "series", title, poster, backdrop: poster, episodes };
+      return enrichNetworkDetailWithTmdb(nativeId, title, slug, poster, episodes);
     }
 
     throw new Error(`Bilinmeyen kanal ön eki: ${nativeId}`);

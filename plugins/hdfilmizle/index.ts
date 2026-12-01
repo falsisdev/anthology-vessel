@@ -29,6 +29,8 @@ import {
 } from "./shared/extractors/video-hosts.ts";
 
 const DEFAULT_BASES = [
+  "https://www.hdfilmizle.live",
+  "https://www.hdfilmizle.to",
   "https://www.hdfilmizle.ink",
   "https://www.hdfilmizle.vip",
 ];
@@ -269,7 +271,7 @@ export default definePlugin({
     try {
       const bases = await resolveBases();
       for (const base of bases) {
-        const target = base.includes("vip") ? `${base}/` : `${base}/film/`;
+        const target = base.includes("ink") ? `${base}/film/` : `${base}/`;
         const htmlText = await fetchText(target, {
           timeoutMs: 10_000,
           headers: buildHeaders(`${base}/`),

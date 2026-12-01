@@ -438,7 +438,7 @@ async function fetchArdaSportsStream(
   channelId: string,
 ): Promise<{ url: string; headers: Record<string, string> } | null> {
   const site = (
-    await configString("urls.live.ardasports.base", "https://selcuksporkral2.cc")
+    await configString("urls.live.ardasports.base", "https://selcuksporkral4.cc")
   ).replace(/\/+$/, "");
   const watchUrl = `${site}/channel/watch/${encodeURIComponent(channelId)}`;
   const watchHtml = await fetchText(watchUrl, {
@@ -523,13 +523,13 @@ async function fetchMahsunStream(
   let base = cachedMahsunBase?.base ?? "";
   if (!cachedMahsunBase || now - cachedMahsunBase.at >= RESOLVER_TTL_MS) {
     const site = (
-      await configString("urls.live.mahsunsports.base", "https://mahsunsports58.xyz")
+      await configString("urls.live.mahsunsports.base", "https://mahsunsports63.xyz")
     ).replace(/\/+$/, "");
     const html = await fetchText(`${site}/event.html?id=androstreamlivebs1`, {
       timeoutMs: 3_500,
     });
-    const m = html ? /["'](https:\/\/andro\.[^"']+\/checklist\/)["']/.exec(html) : null;
-    base = m?.[1] ?? "https://andro.evrenesoglu235.click/checklist/";
+    const matches = html ? Array.from(html.matchAll(/["'](https:\/\/andro\.[^"']+\/checklist\/)["']/g)) : [];
+    base = matches[matches.length - 1]?.[1] ?? "https://andro.evrenesoglu255.click/checklist/";
     cachedMahsunBase = { base, at: now };
   }
 
@@ -546,7 +546,7 @@ async function fetchPapazStream(
     return { url: channelId, headers: { "User-Agent": DEFAULT_USER_AGENT } };
   }
   const site = (
-    await configString("urls.live.papazsports.base", "https://www.papazsports1033.pro")
+    await configString("urls.live.papazsports.base", "https://www.papazsports1040.pro")
   ).replace(/\/+$/, "");
   const res = await postForm(
     `${site}/auth.php`,

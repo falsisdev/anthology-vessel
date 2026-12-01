@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "dizimom",
   "name": "DiziMom",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "author": "falsisdev",
   "description": "DiziMom (ddizimom.net) ve Pilavyer Player üzerinden yabancı dizi ve film 1080p HLS akışları.",
   "entry": "index.ts",
@@ -20,6 +20,8 @@
     "en"
   ],
   "domains": [
+    "ddizimom.biz",
+    "www.ddizimom.biz",
     "ddizimom.icu",
     "www.ddizimom.icu",
     "ddizimom.net",

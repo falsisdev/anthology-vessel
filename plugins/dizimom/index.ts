@@ -19,7 +19,7 @@ import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 import { extractPilavyer } from "./shared/extractors/pilavyer.ts";
 import { extractByEmbedUrl } from "./shared/extractors/video-hosts.ts";
 
-const DEFAULT_BASE = "https://ddizimom.icu";
+const DEFAULT_BASE = "https://ddizimom.biz";
 
 function parseMomCards(rawHtml: string, base: string): MediaSummary[] {
   const doc = html.parse(rawHtml);

@@ -190,7 +190,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "lang": "tr",
     "urls": [
       "https://tv-trtgenc.medya.trt.com.tr/master.m3u8",
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivegs.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivegs.m3u8"
     ]
   },
   {
@@ -477,7 +477,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "SportsTV.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivesptstv.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivesptstv.m3u8"
     ]
   },
   {
@@ -488,7 +488,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "CBCSport.tr",
     "lang": "az",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivecbcs.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivecbcs.m3u8"
     ]
   },
   {
@@ -499,7 +499,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "IdmanTV.tr",
     "lang": "az",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveidm.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveidm.m3u8"
     ]
   },
   {
@@ -533,7 +533,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "beINSports1.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivebs1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivebs1.m3u8"
     ]
   },
   {
@@ -544,7 +544,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "beINSports2.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivebs2.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivebs2.m3u8"
     ]
   },
   {
@@ -555,7 +555,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "beINSports3.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivebs3.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivebs3.m3u8"
     ]
   },
   {
@@ -566,7 +566,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "beINSports4.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivebs4.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivebs4.m3u8"
     ]
   },
   {
@@ -577,7 +577,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "beINSports5.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivebs5.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivebs5.m3u8"
     ]
   },
   {
@@ -588,7 +588,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "beINSportsMax1.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivebsm1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivebsm1.m3u8"
     ]
   },
   {
@@ -599,7 +599,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "beINSportsMax2.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivebsm2.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivebsm2.m3u8"
     ]
   },
   {
@@ -610,7 +610,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "SSport.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivess1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivess1.m3u8"
     ]
   },
   {
@@ -621,7 +621,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "SSport2.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivess2.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivess2.m3u8"
     ]
   },
   {
@@ -632,7 +632,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "SSportPlus.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivessplus1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivessplus1.m3u8"
     ]
   },
   {
@@ -643,7 +643,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TivibuSpor.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivets.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivets.m3u8"
     ]
   },
   {
@@ -654,7 +654,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TivibuSpor1.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivets1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivets1.m3u8"
     ]
   },
   {
@@ -665,7 +665,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TivibuSpor2.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivets2.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivets2.m3u8"
     ]
   },
   {
@@ -676,7 +676,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TivibuSpor3.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivets3.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivets3.m3u8"
     ]
   },
   {
@@ -687,7 +687,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TivibuSpor4.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivets4.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivets4.m3u8"
     ]
   },
   {
@@ -698,7 +698,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "SmartSpor1.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivesm1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivesm1.m3u8"
     ]
   },
   {
@@ -709,7 +709,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "SmartSpor2.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivesm2.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivesm2.m3u8"
     ]
   },
   {
@@ -720,7 +720,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "EuroSport1.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivees1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivees1.m3u8"
     ]
   },
   {
@@ -731,7 +731,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "EuroSport2.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivees2.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivees2.m3u8"
     ]
   },
   {
@@ -742,7 +742,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenTV.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn.m3u8"
     ]
   },
   {
@@ -753,7 +753,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenSports1.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn1.m3u8"
     ]
   },
   {
@@ -764,7 +764,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenSports2.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn2.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn2.m3u8"
     ]
   },
   {
@@ -775,7 +775,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenSports3.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn3.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn3.m3u8"
     ]
   },
   {
@@ -786,7 +786,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenSports4.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn4.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn4.m3u8"
     ]
   },
   {
@@ -797,7 +797,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenSports5.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn5.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn5.m3u8"
     ]
   },
   {
@@ -808,7 +808,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenSports6.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn6.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn6.m3u8"
     ]
   },
   {
@@ -819,7 +819,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenSports7.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn7.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn7.m3u8"
     ]
   },
   {
@@ -830,7 +830,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "ExxenSports8.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamliveexn8.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamliveexn8.m3u8"
     ]
   },
   {
@@ -841,7 +841,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb.m3u8"
     ]
   },
   {
@@ -852,7 +852,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor1.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb1.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb1.m3u8"
     ]
   },
   {
@@ -863,7 +863,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor2.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb2.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb2.m3u8"
     ]
   },
   {
@@ -874,7 +874,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor3.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb3.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb3.m3u8"
     ]
   },
   {
@@ -885,7 +885,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor4.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb4.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb4.m3u8"
     ]
   },
   {
@@ -896,7 +896,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor5.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb5.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb5.m3u8"
     ]
   },
   {
@@ -907,7 +907,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor6.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb6.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb6.m3u8"
     ]
   },
   {
@@ -918,7 +918,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor7.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb7.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb7.m3u8"
     ]
   },
   {
@@ -929,7 +929,7 @@ export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = [
     "tvgId": "TabiiSpor8.tr",
     "lang": "tr",
     "urls": [
-      "https://andro.evrenesoglu235.click/checklist/androstreamlivetb8.m3u8"
+      "https://andro.evrenesoglu255.click/checklist/androstreamlivetb8.m3u8"
     ]
   },
   {

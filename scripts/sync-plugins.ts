@@ -16,7 +16,7 @@ const REPO_RAW_BASE =
 const PLUGIN_ICON_MAP: Record<string, string> = {
   "anthology-tv": `${REPO_RAW_BASE}/assets/canli/default_tv.png`,
   "anthology-plus": `${REPO_RAW_BASE}/assets/logo_1_transparent.png`,
-  "anthology-diziler": `${REPO_RAW_BASE}/assets/canli/now.png`,
+  "anthology-diziler": `${REPO_RAW_BASE}/assets/logo_1_transparent.png`,
   anizium: `${REPO_RAW_BASE}/assets/anizium.png`,
   animecix: "https://www.google.com/s2/favicons?domain=animecix.tv&sz=128",
   animeprax: "https://www.google.com/s2/favicons?domain=animeprax.com&sz=128",

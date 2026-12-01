@@ -11,7 +11,7 @@
     {
       "id": "anthology-tv",
       "name": "Anthology Canlı TV",
-      "version": "1.0.6",
+      "version": "1.0.9",
       "description": "Tüm Türkçe Ulusal, Spor, Haber, Sinema, Belgesel, Çocuk, Müzik ve Yerel Canlı TV kanalları tek bir birleşik Vessel eklentisinde.",
       "capabilities": [
         "live_tv",
@@ -156,7 +156,7 @@
     {
       "id": "anthology-diziler",
       "name": "Anthology Diziler (Ulusal Ağlar)",
-      "version": "1.0.8",
+      "version": "1.0.9",
       "description": "NOW TV, Show TV, Kanal D, Star TV, ATV, TV2 ve TRT 1 resmi ağlarından yerli dizi bölümleri (1080p HLS/MP4).",
       "capabilities": [
         "vod",
@@ -169,7 +169,7 @@
         "tr"
       ],
       "isAdult": false,
-      "iconUrl": "https://raw.githubusercontent.com/falsisdev/anthology-vessel/main/assets/canli/now.png",
+      "iconUrl": "https://raw.githubusercontent.com/falsisdev/anthology-vessel/main/assets/logo_1_transparent.png",
       "sourcePath": "https://raw.githubusercontent.com/falsisdev/anthology-vessel/main/plugins/anthology-diziler/manifest.json"
     },
     {
@@ -277,7 +277,7 @@
     {
       "id": "dizimom",
       "name": "DiziMom",
-      "version": "1.0.8",
+      "version": "1.0.9",
       "description": "DiziMom (ddizimom.net) ve Pilavyer Player üzerinden yabancı dizi ve film 1080p HLS akışları.",
       "capabilities": [
         "vod",
@@ -427,7 +427,7 @@
     {
       "id": "hdfilmizle",
       "name": "HDFilmİzle",
-      "version": "1.0.5",
+      "version": "1.0.9",
       "description": "HDFilmİzle (hdfilmizle.vip / .ink) Vidrame, Vidmoxy ve FastPlay 1080p HLS film arşivi.",
       "capabilities": [
         "vod",
