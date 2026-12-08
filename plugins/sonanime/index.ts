@@ -14,7 +14,7 @@ import {
 } from "./shared/core/sources/sonanime.ts";
 import type { SonAnimeDetail } from "./shared/core/sources/sonanime.ts";
 import { buildHeaders, fetchJson, rethrowIfDomainBlocked } from "./shared/core/http.ts";
-import { finalizeStreams } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId } from "./shared/core/plugin-helpers.ts";
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 
 const DEFAULT_BASE = "https://sonanime.com";
@@ -154,12 +154,18 @@ export default definePlugin({
         );
       }
 
-      const parts = streamId.split(":");
-      const typeHint: "movie" | "series" = parts[2] ? "series" : "movie";
-      const sNum = Number.parseInt(parts[1] ?? "1", 10) || 1;
-      const eNum = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" =
+        route.mediaType === "movie" &&
+        !streamId.includes(":series:") &&
+        !streamId.includes("series::") &&
+        streamId.split(":").length < 3
+          ? "movie"
+          : "series";
+      const sNum = route.season;
+      const eNum = route.episode;
 
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
 
       return finalizeStreams(

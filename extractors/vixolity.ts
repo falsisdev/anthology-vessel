@@ -11,15 +11,18 @@ export const VIXOLITY_HEADERS: Record<string, string> = {
 
 export function parseVixolitySubtitles(playlistText: string): SubtitleTrack[] {
   const subs: SubtitleTrack[] = [];
-  const subRe =
-    /#EXT-X-MEDIA:TYPE=SUBTITLES[^\n]*?NAME="([^"]+)"[^\n]*?LANGUAGE="([^"]+)"[^\n]*?URI="([^"]+)"/gi;
+  const lineRe = /#EXT-X-MEDIA:TYPE=SUBTITLES[^\n]+/gi;
   const seen = new Set<string>();
   let match: RegExpExecArray | null;
 
-  while ((match = subRe.exec(playlistText)) !== null) {
-    const label = match[1] ?? "Altyazı";
-    const lang = (match[2] ?? "tr").toLowerCase();
-    const uri = match[3] ?? "";
+  while ((match = lineRe.exec(playlistText)) !== null) {
+    const line = match[0];
+    const nameMatch = /NAME="([^"]+)"/i.exec(line);
+    const langMatch = /LANGUAGE="([^"]+)"/i.exec(line);
+    const uriMatch = /URI="([^"]+)"/i.exec(line);
+    const label = nameMatch?.[1] ?? "Altyazı";
+    const lang = (langMatch?.[1] ?? "tr").toLowerCase();
+    const uri = uriMatch?.[1] ?? "";
     if (!uri || seen.has(uri)) continue;
     seen.add(uri);
     subs.push({

@@ -17,6 +17,7 @@ import {
 import {
   dedupeMediaSummaries,
   finalizeStreams,
+  parseRouteId,
   pickBestCandidate,
 } from "./shared/core/plugin-helpers.ts";
 import { createStream } from "./shared/core/quality.ts";
@@ -95,7 +96,11 @@ async function resolvePodPostStream(
   const ifrMatch = /src=\\?"([^"\\]+)"/i.exec(embedHtml);
   if (!ifrMatch?.[1]) return [];
   const rawEmbed = ifrMatch[1].replace(/\\/g, "");
-  const embedUrl = rawEmbed.startsWith("http") ? rawEmbed : `${PLAYER_URL}${rawEmbed}`;
+  const embedUrl = rawEmbed.startsWith("http")
+    ? rawEmbed
+    : rawEmbed.startsWith("//")
+      ? `https:${rawEmbed}`
+      : absoluteUrl(`${PLAYER_URL}/`, rawEmbed);
 
   const embHtml = await fetchText(embedUrl, {
     timeoutMs: 8_000,
@@ -119,7 +124,7 @@ async function resolvePodPostStream(
   const out: StreamCandidate[] = [];
   const seen = new Set<string>();
 
-  const srcArrMatch = /sources:\s*(\[\{.+?\}\])/.exec(unpacked);
+  const srcArrMatch = /sources\s*:\s*(\[\s*\{[\s\S]*?\}\s*\])/i.exec(unpacked);
   if (srcArrMatch?.[1]) {
     try {
       const cleanJson = srcArrMatch[1].replace(
@@ -270,12 +275,12 @@ export default definePlugin({
         return finalizeStreams(await resolvePodPostStream(decodeURIComponent(streamId.slice(5)), base));
       }
 
-      const parts = streamId.split(":");
-      const typeHint: "movie" | "series" = parts[2] ? "series" : "movie";
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" = route.mediaType === "series" || streamId.split(":").length >= 3 ? "series" : "movie";
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
-      const sTarget = Number.parseInt(parts[1] ?? "1", 10) || 1;
-      const eTarget = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      const sTarget = route.season;
+      const eTarget = route.episode;
 
       for (const title of [identity.originalTitle, identity.title].filter(Boolean)) {
         const slug = slugify(title);

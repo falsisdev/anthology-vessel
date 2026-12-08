@@ -10,8 +10,12 @@ import type {
 } from "vessel";
 import { resolveBaseUrl } from "./shared/core/config.ts";
 import { buildHeaders, fetchJson, fetchText, rethrowIfDomainBlocked } from "./shared/core/http.ts";
-import { finalizeStreams, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
-import { absoluteUrl, decodeHtmlEntities } from "./shared/core/text.ts";
+import { finalizeStreams, parseRouteId, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
+import {
+  absoluteUrl,
+  decodeHtmlEntities,
+  parseSeasonEpisode,
+} from "./shared/core/text.ts";
 import { resolveTmdbIdentity, tmdbBuildMediaDetail, tmdbSearch } from "./shared/core/tmdb.ts";
 import {
   collectAnimeSearchTitles,
@@ -116,7 +120,12 @@ async function resolveAnizmPlayerPage(vidUrl: string, base: string): Promise<Str
     playerHtml.matchAll(/eval\(function\(p,a,c,k,e,d\)[\s\S]*?<\/script>/gi),
   );
   for (const m of evals) {
-    const unpacked = unpack(m[0].replace(/<\/script>$/i, "").trim());
+    let unpacked = "";
+    try {
+      unpacked = unpack(m[0].replace(/<\/script>$/i, "").trim());
+    } catch {
+      continue;
+    }
     const fp = /FirePlayer\(["']([^"']+)["']/.exec(unpacked);
     if (fp?.[1]) {
       tasks.push(
@@ -225,17 +234,19 @@ export default definePlugin({
 
   async search(query, _filters, page): Promise<SearchPage> {
     try {
-      if (page > 1 || !query.trim()) return { items: [], hasMore: false };
+      if (!query.trim()) return { items: [], hasMore: false };
       const base = await resolveBaseUrl("urls.anime.anizm.base", DEFAULT_BASE, "mirrorUrl");
-      const nativeHits = await searchAnizmNative(query.trim(), base);
-      if (nativeHits.length > 0) return { items: nativeHits, hasMore: false };
+      if (page === 1) {
+        const nativeHits = await searchAnizmNative(query.trim(), base);
+        if (nativeHits.length > 0) return { items: nativeHits, hasMore: false };
+      }
 
       return tmdbSearch({
         idPrefix: "anizm",
         query: query.trim(),
         mediaType: "series",
         isAnime: true,
-        page: 1,
+        page,
       });
     } catch (err) {
       rethrowIfDomainBlocked(err);
@@ -282,27 +293,35 @@ export default definePlugin({
     const poster =
       rawImg && !rawImg.startsWith("data:") ? absoluteUrl(base, rawImg) : undefined;
     const episodes: Episode[] = [];
-    const seen = new Set<number>();
+    const seen = new Set<string>();
 
     for (const a of doc.select('a[href*="-bolum"]')) {
       const href = a.attr("href");
       if (!href) continue;
-      const m = /-(\d+)-bolum/i.exec(href) ?? /(\d+)/.exec(a.text());
-      const epNum = m?.[1] ? Number.parseInt(m[1], 10) : 0;
-      if (epNum < 1 || seen.has(epNum)) continue;
-      seen.add(epNum);
+      const parsed = parseSeasonEpisode(href, 1) ?? parseSeasonEpisode(a.text(), 1);
+      const sNum = parsed?.season ?? 1;
+      const epNum =
+        parsed?.episode ??
+        (Number.parseInt(/-(\d+)-bolum/i.exec(href)?.[1] ?? /(\d+)/.exec(a.text())?.[1] ?? "0", 10) || 0);
+      const key = `${sNum}:${epNum}`;
+      if (epNum < 1 || seen.has(key)) continue;
+      seen.add(key);
       episodes.push({
-        streamId: `ep:${slug}:1:${epNum}`,
-        season: 1,
+        streamId: `ep:${slug}:${sNum}:${epNum}`,
+        season: sNum,
         episode: epNum,
-        title: `${epNum}. Bölüm`,
+        title: sNum > 1 ? `${sNum}. Sezon ${epNum}. Bölüm` : `${epNum}. Bölüm`,
       });
     }
-    episodes.sort((a, b) => a.episode - b.episode);
-    const seasons: SeasonSummary[] =
-      episodes.length > 0
-        ? [{ id: "1", season: 1, title: "1. Sezon", episodeCount: episodes.length }]
-        : [];
+    episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
+    const seasons: SeasonSummary[] = Array.from(
+      new Set(episodes.map((e) => e.season)),
+    ).map((s) => ({
+      id: String(s),
+      season: s,
+      title: `${s}. Sezon`,
+      episodeCount: episodes.filter((e) => e.season === s).length,
+    }));
 
     return {
       nativeId,
@@ -336,16 +355,11 @@ export default definePlugin({
           .trim();
         fallbackTitles = cleanSlugTitle ? [cleanSlugTitle] : [];
       } else {
-        const parts = streamId.split(":");
-        const idToken =
-          streamId.startsWith("tmdb:") || streamId.startsWith("anizm:")
-            ? parts[1] ?? streamId
-            : parts[0] ?? streamId;
-        const offset = streamId.startsWith("tmdb:") || streamId.startsWith("anizm:") ? 2 : 1;
-        sNum = Number.parseInt(parts[offset] ?? "1", 10) || 1;
-        eNum = Number.parseInt(parts[offset + 1] ?? "1", 10) || 1;
+        const route = parseRouteId(streamId);
+        sNum = route.season;
+        eNum = route.episode;
 
-        const identity = await resolveTmdbIdentity(idToken, "series");
+        const identity = await resolveTmdbIdentity(route.id, "series");
         if (identity) {
           fallbackTitles = collectAnimeSearchTitles(identity);
           for (const q of fallbackTitles.slice(0, 3)) {

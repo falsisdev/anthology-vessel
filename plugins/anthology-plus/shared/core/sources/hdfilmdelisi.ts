@@ -4,7 +4,7 @@ import { configString } from "../config.ts";
 import { buildHeaders, fetchJson, fetchText } from "../http.ts";
 import { pickBestCandidate } from "../plugin-helpers.ts";
 import { createStream } from "../quality.ts";
-import { dedupeStrings, extractYear } from "../text.ts";
+import { dedupeStrings, extractYear, slugify } from "../text.ts";
 import type { ResolvedTmdbIdentity } from "../tmdb.ts";
 import { extractVixolity } from "../../extractors/vixolity.ts";
 
@@ -169,12 +169,53 @@ export async function resolveHdFilmDelisiByIdentity(opts: {
         `${base}/api/films/${encodeURIComponent(best.slug)}`,
         { timeoutMs: 6_000, headers: buildHeaders(`${base}/`) },
       );
-      if (filmMeta?.imdbId && filmMeta.imdbId !== identity.imdbId) {
+      let matchedImdb = filmMeta?.imdbId;
+      if (!matchedImdb) {
+        const ssrHtml = await fetchText(`${base}/film/${encodeURIComponent(best.slug)}`, {
+          timeoutMs: 6_000,
+          headers: { ...buildHeaders(`${base}/`), Accept: "text/html,application/xhtml+xml" },
+        });
+        matchedImdb = ssrHtml ? /(tt\d{7,})/.exec(ssrHtml)?.[1] : undefined;
+      }
+      if (!matchedImdb || matchedImdb !== identity.imdbId) {
         continue;
       }
     }
 
     const embeds = await extractVidmodyEmbed(`${base}/film/${best.slug}`, base);
+    if (embeds.length > 0) return embeds;
+  }
+
+  // Direct Next.js SSR slug fallback when /api/search returns 404
+  const slugCandidates = dedupeStrings(
+    [identity.originalTitle, identity.title].map((t) => slugify(t)).filter(Boolean),
+  );
+  for (const slug of slugCandidates) {
+    const pageUrl = `${base}/film/${slug}`;
+    const ssrHtml = await fetchText(pageUrl, {
+      timeoutMs: 6_000,
+      headers: { ...buildHeaders(`${base}/`), Accept: "text/html,application/xhtml+xml" },
+    });
+    if (!ssrHtml) continue;
+    const imdbInPage = /(tt\d{7,})/.exec(ssrHtml)?.[1];
+    if (opts.exactImdbRequired && identity.imdbId && imdbInPage !== identity.imdbId) {
+      continue;
+    }
+    if (imdbInPage?.startsWith("tt")) {
+      const vixBase =
+        opts.vixBase ??
+        (await configString(
+          "urls.movies.hdfilmdelisi.vidmody_player",
+          "https://ha.vixolity.com",
+        ));
+      const vix = await extractVixolity({
+        imdbId: imdbInPage,
+        baseUrl: vixBase,
+        sourceLabel: "HDFilmDelisi",
+      });
+      if (vix.streams.length > 0) return vix.streams;
+    }
+    const embeds = await extractVidmodyEmbed(pageUrl, base);
     if (embeds.length > 0) return embeds;
   }
 

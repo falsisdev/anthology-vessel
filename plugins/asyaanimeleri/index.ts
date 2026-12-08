@@ -1,4 +1,4 @@
-import { definePlugin, html } from "vessel";
+import { crypto, definePlugin, html } from "vessel";
 import type {
   Episode,
   HomeFeed,
@@ -9,11 +9,17 @@ import type {
   StreamCandidate,
 } from "vessel";
 import { resolveBaseUrl } from "./shared/core/config.ts";
-import { buildHeaders, fetchText, rethrowIfDomainBlocked } from "./shared/core/http.ts";
+import {
+  buildHeaders,
+  fetchText,
+  isDomainBlockedError,
+  rethrowIfDomainBlocked,
+} from "./shared/core/http.ts";
 import {
   dedupeMediaSummaries,
   extractUniqueFrameUrls,
   finalizeStreams,
+  parseRouteId,
   pickBestCandidate,
 } from "./shared/core/plugin-helpers.ts";
 import { absoluteUrl, decodeHtmlEntities, ultraClean } from "./shared/core/text.ts";
@@ -75,7 +81,7 @@ async function resolveAsyaEpisodeStreams(
     const val = opt.attr("value")?.trim();
     if (!val || val.length < 16 || val.startsWith("http")) continue;
     try {
-      const decoded = atob(val);
+      const decoded = crypto.base64Decode(val);
       for (const u of extractUniqueFrameUrls(decoded, base)) {
         frameUrls.add(u);
       }
@@ -84,16 +90,27 @@ async function resolveAsyaEpisodeStreams(
     }
   }
 
-  const out: StreamCandidate[] = [];
-  for (const src of Array.from(frameUrls)) {
-    out.push(
-      ...(await extractByEmbedUrl(src, {
+  let blockedErr: unknown = null;
+  const settled = await Promise.allSettled(
+    Array.from(frameUrls).map((src) =>
+      extractByEmbedUrl(src, {
         sourceLabel: "AsyaAnimeleri",
         audioType: "sub",
         language: "ja",
         referer: epUrl,
-      })),
-    );
+      }),
+    ),
+  );
+  const out: StreamCandidate[] = [];
+  for (const res of settled) {
+    if (res.status === "fulfilled") {
+      out.push(...res.value);
+    } else if (isDomainBlockedError(res.reason)) {
+      blockedErr = blockedErr ?? res.reason;
+    }
+  }
+  if (out.length === 0 && blockedErr) {
+    throw blockedErr;
   }
   return out;
 }
@@ -210,23 +227,31 @@ export default definePlugin({
         );
       }
 
-      const parts = streamId.split(":");
-      const typeHint: "movie" | "series" = parts[2] || parts.length === 1 ? "series" : "movie";
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" =
+        route.mediaType === "movie" &&
+        !streamId.includes(":series:") &&
+        !streamId.includes("series::") &&
+        streamId.split(":").length < 3
+          ? "series"
+          : route.mediaType === "movie"
+            ? "movie"
+            : "series";
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
-      const sTarget = Number.parseInt(parts[1] ?? "1", 10) || 1;
-      const eTarget = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      const sTarget = route.season;
+      const eTarget = route.episode;
 
       for (const q of collectAnimeSearchTitles(identity).slice(0, 4)) {
         const sr = await this.search!(q, {}, 1);
         if (sr.items.length === 0) continue;
 
-        let chosen = sr.items[0]!;
+        let chosen: MediaSummary | undefined;
         if (sTarget > 1) {
           const sRe = new RegExp(`(?:${sTarget}\\.?[\\s-]*sezon|season[\\s-]*${sTarget})`, "i");
-          const sHit = sr.items.find((x) => sRe.test(x.title) || sRe.test(x.nativeId));
-          if (sHit) chosen = sHit;
-        } else {
+          chosen = sr.items.find((x) => sRe.test(x.title) || sRe.test(x.nativeId));
+        }
+        if (!chosen) {
           const picked = pickBestCandidate(
             sr.items.map((x) => ({
               title: x.title,
@@ -237,12 +262,13 @@ export default definePlugin({
             identity.originalTitle,
           );
           if (picked) {
-            chosen = sr.items.find((x) => x.nativeId === picked.nativeId) ?? chosen;
+            chosen = sr.items.find((x) => x.nativeId === picked.nativeId);
           }
         }
+        if (!chosen) continue;
 
         const det = await this.getDetails!(chosen.nativeId);
-        const ep = det.episodes.find((x) => x.episode === eTarget) ?? det.episodes[0];
+        const ep = det.episodes.find((x) => x.episode === eTarget);
         if (ep) {
           const streams = await resolveAsyaEpisodeStreams(
             decodeURIComponent(ep.streamId.slice(3)),

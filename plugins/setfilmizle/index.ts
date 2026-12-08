@@ -15,7 +15,12 @@ import {
   postForm,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
-import { finalizeStreams, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
+import {
+  extractUniqueFrameUrls,
+  finalizeStreams,
+  parseRouteId,
+  pickBestCandidate,
+} from "./shared/core/plugin-helpers.ts";
 import {
   absoluteUrl,
   decodeHtmlEntities,
@@ -70,10 +75,7 @@ async function extractSetPageStreams(
   const streams: StreamCandidate[] = [];
 
   const frameTasks: Array<Promise<StreamCandidate[]>> = [];
-  for (const ifr of doc.select("iframe[src], [data-src]")) {
-    const src = ifr.attr("data-src") || ifr.attr("src");
-    if (!src) continue;
-    const full = absoluteUrl(base, src);
+  for (const full of extractUniqueFrameUrls(rawHtml, base)) {
     if (full.includes("youtube.com")) continue;
     if (full.includes("setplay.") || full.includes("fastplay.")) {
       frameTasks.push(
@@ -335,9 +337,9 @@ export default definePlugin({
         return finalizeStreams(await extractSetPageStreams(pageUrl, base));
       }
 
-      const parts = streamId.split(":");
-      const typeHint: "movie" | "series" = parts[2] ? "series" : "movie";
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" = route.mediaType === "series" ? "series" : "movie";
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
 
       for (const q of [identity.originalTitle, identity.title].filter(Boolean)) {
@@ -365,8 +367,8 @@ export default definePlugin({
             const detail = await this.getDetails!(
               `series:${encodeURIComponent(best.url)}`,
             );
-            const s = Number.parseInt(parts[1] ?? "1", 10) || 1;
-            const e = Number.parseInt(parts[2] ?? "1", 10) || 1;
+            const s = route.season;
+            const e = route.episode;
             const ep = detail.episodes.find(
               (x) => x.season === s && x.episode === e,
             );

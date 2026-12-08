@@ -28,7 +28,7 @@ import {
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 import { extractPilavyer } from "./shared/extractors/pilavyer.ts";
 
-const DEFAULT_BASE = "https://ddizibox.click";
+const DEFAULT_BASE = "https://ddizibox.org";
 
 interface DdiziBoxSearchItem {
   title?: string;

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "puhutv",
   "name": "PuhuTV",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "author": "falsisdev",
   "description": "PuhuTV (puhutv.com) ve Doğuş DYG resmi API üzerinden yerli diziler ve filmler için 1080p HLS/MP4 akışları.",
   "entry": "index.ts",
@@ -20,6 +20,7 @@
   ],
   "domains": [
     "puhutv.com",
+    "www.puhutv.com",
     "dygvideo.dygdigital.com",
     "api.themoviedb.org",
     "raw.githubusercontent.com"

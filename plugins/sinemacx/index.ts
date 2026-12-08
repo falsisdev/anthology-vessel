@@ -16,9 +16,9 @@ import {
   fetchText,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
-import { finalizeStreams } from "./shared/core/plugin-helpers.ts";
-import { decodeHtmlEntities, extractYear } from "./shared/core/text.ts";
-import { resolveTmdbIdentity, tmdbDiscoverFeed } from "./shared/core/tmdb.ts";
+import { finalizeStreams, parseRouteId } from "./shared/core/plugin-helpers.ts";
+import { decodeHtmlEntities, extractYear, slugify, ultraClean } from "./shared/core/text.ts";
+import { resolveTmdbIdentity, tmdbDiscoverFeed, tmdbSearch } from "./shared/core/tmdb.ts";
 import { extractVixolity } from "./shared/extractors/vixolity.ts";
 
 const DEFAULT_BASE = "https://sinemacc.com";
@@ -57,18 +57,59 @@ export default definePlugin({
 
   async search(query, _filters, page): Promise<SearchPage> {
     try {
-      if (page > 1 || !query.trim()) return { items: [], hasMore: false };
+      if (!query.trim()) return { items: [], hasMore: false };
       const base = await resolveBaseUrl(
         "urls.movies.sinemacx.base",
         DEFAULT_BASE,
         "mirrorUrl",
       );
-      const htmlText = await fetchText(
-        `${base}/?s=${encodeURIComponent(query.trim())}`,
-        { timeoutMs: 8_000, headers: buildHeaders(`${base}/`) },
-      );
-      const items = htmlText ? parseSinemacxCards(htmlText, base) : [];
-      return { items, hasMore: false };
+      if (page === 1) {
+        const qClean = ultraClean(query);
+        const guessedSlug = slugify(query);
+        const [htmlText, directHtml] = await Promise.all([
+          fetchText(`${base}/?s=${encodeURIComponent(query.trim())}`, {
+            timeoutMs: 8_000,
+            headers: buildHeaders(`${base}/`),
+          }),
+          guessedSlug
+            ? fetchText(`${base}/film/${guessedSlug}/`, {
+                timeoutMs: 6_000,
+                headers: buildHeaders(`${base}/`),
+              })
+            : Promise.resolve(null),
+        ]);
+        const filtered = htmlText
+          ? parseSinemacxCards(htmlText, base).filter((c) => ultraClean(c.title).includes(qClean))
+          : [];
+        if (directHtml && !directHtml.includes("Bulunamadı")) {
+          const dDoc = html.parse(directHtml);
+          const title = decodeHtmlEntities(
+            dDoc.selectOne("h1")?.text() ||
+              dDoc.selectOne("title")?.text().split("|")[0] ||
+              query,
+          )
+            .replace(/\s*izle\s*$/i, "")
+            .trim();
+          const poster = dDoc.selectOne('meta[property="og:image"]')?.attr("content") ?? undefined;
+          if (title && !filtered.some((x) => ultraClean(x.title) === ultraClean(title))) {
+            filtered.unshift({
+              nativeId: `movie:${encodeURIComponent(`${base}/film/${guessedSlug}/`)}`,
+              type: "movie",
+              title,
+              year: extractYear(title),
+              poster,
+            });
+          }
+        }
+        if (filtered.length > 0) return { items: filtered, hasMore: false };
+      }
+
+      return tmdbSearch({
+        idPrefix: "sinemacx",
+        query: query.trim(),
+        mediaType: "movie",
+        page,
+      });
     } catch (err) {
       rethrowIfDomainBlocked(err);
       return { items: [], hasMore: false };
@@ -163,10 +204,8 @@ export default definePlugin({
         return finalizeStreams(streams);
       }
 
-      const rawId = streamId.startsWith("sinemacx:movie:")
-        ? streamId.split(":")[2]!
-        : streamId.split(":")[0]!;
-      const identity = await resolveTmdbIdentity(rawId, "movie");
+      const route = parseRouteId(streamId);
+      const identity = await resolveTmdbIdentity(route.id, "movie");
       if (identity) {
         streams.push(
           ...(await resolveSinemaCxByIdentity({

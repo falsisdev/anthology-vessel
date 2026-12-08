@@ -11,9 +11,11 @@ import {
   DEFAULT_USER_AGENT,
   fetchJson,
   fetchText,
+  isDomainBlockedError,
   postForm,
   safeRequest,
 } from "./http.ts";
+import { parseM3uRecords } from "./m3u.ts";
 import { createStream } from "./quality.ts";
 import { ultraClean } from "./text.ts";
 import { getKoolKeyByUrlOrId, resolveAllKoolStreams } from "./kool.ts";
@@ -52,7 +54,9 @@ const DEFAULT_TV_LOGO =
 const DEFAULT_M3U_REMOTE =
   "https://raw.githubusercontent.com/falsisdev/anthology-vessel/main/data/canli.m3u";
 const RESOLVER_TTL_MS = 15 * 60 * 1000;
+const RESOLVER_FAILURE_TTL_MS = 30 * 1000;
 const CHANNELS_TTL_MS = 5 * 60 * 1000;
+const CHANNELS_FAILURE_TTL_MS = 30 * 1000;
 
 const VERIFIED_BACKUPS: Record<string, string> = {
   trtspor: "https://tv-trtspor1.medya.trt.com.tr/master.m3u8",
@@ -124,6 +128,7 @@ const SECTION_ORDER: Array<{ id: string; title: string }> = [
 
 let cachedChannels: LiveChannelEntry[] | null = null;
 let channelsFetchedAt = 0;
+let inFlightChannels: Promise<LiveChannelEntry[]> | null = null;
 let t24State: T24BaseState | null = null;
 let cachedAlemdarTemplate: { template: string; at: number } | null = null;
 let cachedMahsunBase: { base: string; at: number } | null = null;
@@ -143,99 +148,25 @@ function mapGroupToSection(group: string): { id: string; title: string } {
   return SECTION_ORDER[6]!;
 }
 
-function parseExtInfAttr(line: string, attr: string): string {
-  const re = new RegExp(`${attr}="([^"]*)"`, "i");
-  return re.exec(line)?.[1]?.trim() ?? "";
-}
-
-function makeChannelId(name: string, tvgId: string): string {
-  const cleaned = (tvgId || name)
-    .toLowerCase()
-    .replace(/\.tr$/i, "")
-    .replace(/[^a-z0-9]+/g, "")
-    .trim();
-  return cleaned || "kanal";
-}
-
 export function parseLiveM3uText(rawM3u: string): LiveChannelEntry[] {
-  const lines = rawM3u.split(/\r?\n/);
-  const byKey = new Map<string, LiveChannelEntry>();
-  const order: string[] = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = (lines[i] ?? "").trim();
-    if (!line.startsWith("#EXTINF")) continue;
-
-    let streamUrl = "";
-    for (let j = i + 1; j < lines.length; j++) {
-      const next = (lines[j] ?? "").trim();
-      if (!next || next.startsWith("#")) {
-        if (next.startsWith("#EXTINF")) break;
-        continue;
-      }
-      streamUrl = next;
-      i = j;
-      break;
-    }
-    if (!streamUrl) continue;
-
-    const commaIdx = line.lastIndexOf(",");
-    const title = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : "Kanal";
-    const tvgName = parseExtInfAttr(line, "tvg-name") || title;
-    const tvgId = parseExtInfAttr(line, "tvg-id") || undefined;
-    const logo = parseExtInfAttr(line, "tvg-logo") || DEFAULT_TV_LOGO;
-    const group = parseExtInfAttr(line, "group-title") || "Genel";
-    const lang = parseExtInfAttr(line, "tvg-lang") || "tr";
-    const backup = parseExtInfAttr(line, "tvg-backup");
-    const backup2 = parseExtInfAttr(line, "tvg-backup2");
-    const rawSrcs = parseExtInfAttr(line, "tvg-src");
-
-    const section = mapGroupToSection(group);
-    const id = makeChannelId(tvgName, tvgId ?? "");
-    const key = `${section.id}:${id}`;
-
-    let entry = byKey.get(key);
-    if (!entry) {
-      entry = {
-        id,
-        sectionId: section.id,
-        sectionTitle: section.title,
-        name: title.replace(/\s+HD$/i, "").trim() || tvgName,
-        group,
-        logo,
-        tvgId,
-        lang,
-        urls: [],
-        namedSources: [],
-      };
-      byKey.set(key, entry);
-      order.push(key);
-    }
-
-    if (!entry.urls.includes(streamUrl)) entry.urls.push(streamUrl);
-    for (const rawBackup of [backup, backup2]) {
-      if (!rawBackup) continue;
-      for (const piece of rawBackup.split("|")) {
-        const clean = piece.trim();
-        if (clean && !entry.urls.includes(clean)) entry.urls.push(clean);
-      }
-    }
-
-    if (rawSrcs) {
-      const parts = rawSrcs.split("|");
-      for (let pi = 0; pi + 1 < parts.length; pi += 2) {
-        const sName = (parts[pi] ?? "").trim();
-        const sUrl = (parts[pi + 1] ?? "").trim();
-        if (sName && sUrl) {
-          entry.namedSources.push({ name: sName, url: sUrl });
-        }
-      }
-    }
-  }
-
-  return order
-    .map((k) => byKey.get(k))
-    .filter((v): v is LiveChannelEntry => Boolean(v));
+  return parseM3uRecords(rawM3u, {
+    defaultLogo: DEFAULT_TV_LOGO,
+    groupKeyFn: (group) => mapGroupToSection(group).id,
+  }).map((rec) => {
+    const section = mapGroupToSection(rec.group);
+    return {
+      id: rec.id,
+      sectionId: section.id,
+      sectionTitle: section.title,
+      name: rec.name,
+      group: rec.group,
+      logo: rec.logo || DEFAULT_TV_LOGO,
+      tvgId: rec.tvgId,
+      lang: rec.lang,
+      urls: rec.urls,
+      namedSources: rec.namedSources ?? [],
+    };
+  });
 }
 
 export async function loadLiveChannels(
@@ -247,44 +178,56 @@ export async function loadLiveChannels(
     tvgId?: string;
     lang: string;
     urls: string[];
+    namedSources?: readonly { name: string; url: string }[];
   }[],
 ): Promise<LiveChannelEntry[]> {
   const now = Date.now();
   if (cachedChannels && now - channelsFetchedAt < CHANNELS_TTL_MS) {
     return cachedChannels;
   }
+  if (inFlightChannels) {
+    return inFlightChannels;
+  }
 
-  const remoteUrl = await configString("urls.live.m3u_remote", DEFAULT_M3U_REMOTE);
-  const remoteText = await fetchText(remoteUrl, { timeoutMs: 7_000 });
-  if (remoteText && remoteText.includes("#EXTINF")) {
-    const parsed = parseLiveM3uText(remoteText);
-    if (parsed.length > 0) {
-      cachedChannels = parsed;
-      channelsFetchedAt = now;
-      return parsed;
+  inFlightChannels = (async () => {
+    const remoteUrl = await configString("urls.live.m3u_remote", DEFAULT_M3U_REMOTE);
+    const remoteText = await fetchText(remoteUrl, { timeoutMs: 7_000 });
+    if (remoteText && remoteText.includes("#EXTINF")) {
+      const parsed = parseLiveM3uText(remoteText);
+      if (parsed.length > 0) {
+        cachedChannels = parsed;
+        channelsFetchedAt = Date.now();
+        return parsed;
+      }
     }
-  }
 
-  const fallbackEntries: LiveChannelEntry[] = [];
-  for (const ch of embeddedFallback) {
-    const section = mapGroupToSection(ch.group);
-    fallbackEntries.push({
-      id: ch.id,
-      sectionId: section.id,
-      sectionTitle: section.title,
-      name: ch.name,
-      group: ch.group,
-      logo: ch.logo || DEFAULT_TV_LOGO,
-      tvgId: ch.tvgId,
-      lang: ch.lang || "tr",
-      urls: [...ch.urls],
-      namedSources: [],
-    });
-  }
+    const fallbackEntries: LiveChannelEntry[] = [];
+    for (const ch of embeddedFallback) {
+      const section = mapGroupToSection(ch.group);
+      fallbackEntries.push({
+        id: ch.id,
+        sectionId: section.id,
+        sectionTitle: section.title,
+        name: ch.name,
+        group: ch.group,
+        logo: ch.logo || DEFAULT_TV_LOGO,
+        tvgId: ch.tvgId,
+        lang: ch.lang || "tr",
+        urls: [...ch.urls],
+        namedSources: ch.namedSources ? ch.namedSources.map((s) => ({ ...s })) : [],
+      });
+    }
 
-  cachedChannels = fallbackEntries;
-  channelsFetchedAt = now;
-  return fallbackEntries;
+    cachedChannels = cachedChannels ?? fallbackEntries;
+    channelsFetchedAt = Date.now() - CHANNELS_TTL_MS + CHANNELS_FAILURE_TTL_MS;
+    return cachedChannels;
+  })();
+
+  try {
+    return await inFlightChannels;
+  } finally {
+    inFlightChannels = null;
+  }
 }
 
 export function extractCanonicalSportKey(raw: string): string {
@@ -293,20 +236,24 @@ export function extractCanonicalSportKey(raw: string): string {
     .replace(/^tv[:_]/, "")
     .replace(/\.tr$/, "")
     .replace(/[^a-z0-9]/g, "");
-  if (cleaned.startsWith("tv") && cleaned.length > 3) {
+  if (
+    cleaned.startsWith("tv") &&
+    cleaned.length > 3 &&
+    !/^tv(?:\d|net|85|bucuk)/i.test(cleaned)
+  ) {
     cleaned = cleaned.slice(2);
   }
   if (cleaned.endsWith("tr") && cleaned.length > 5) {
     cleaned = cleaned.slice(0, -2);
   }
 
-  if (/^beinsport?1/.test(cleaned)) return "beinsports1";
-  if (/^beinsport?2/.test(cleaned)) return "beinsports2";
-  if (/^beinsport?3/.test(cleaned)) return "beinsports3";
-  if (/^beinsport?4/.test(cleaned)) return "beinsports4";
-  if (/^beinsport?5/.test(cleaned)) return "beinsports5";
-  if (/^beinsport?max1/.test(cleaned)) return "beinsportsmax1";
-  if (/^beinsport?max2/.test(cleaned)) return "beinsportsmax2";
+  if (/^beinsports?1/.test(cleaned)) return "beinsports1";
+  if (/^beinsports?2/.test(cleaned)) return "beinsports2";
+  if (/^beinsports?3/.test(cleaned)) return "beinsports3";
+  if (/^beinsports?4/.test(cleaned)) return "beinsports4";
+  if (/^beinsports?5/.test(cleaned)) return "beinsports5";
+  if (/^beinsports?max1/.test(cleaned)) return "beinsportsmax1";
+  if (/^beinsports?max2/.test(cleaned)) return "beinsportsmax2";
   if (/^ssport1?$/.test(cleaned)) return "ssport";
   if (/^ssport2$/.test(cleaned)) return "ssport2";
   if (/^ssportplus$/.test(cleaned)) return "ssportplus";
@@ -333,7 +280,7 @@ function findSportMapping(rawStr: string): SportMapping | null {
   const k = rawStr
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "")
-    .replace(/^tv/, "")
+    .replace(/^tv(?!(?:\d|net|bucuk))/, "")
     .replace(/tr$/, "");
   if (SPORT_MAP[k]) return SPORT_MAP[k]!;
 
@@ -411,7 +358,11 @@ async function resolveTaraftariumBase(): Promise<T24BaseState> {
     return t24State;
   }
 
-  t24State = { api: api.replace(/\/+$/, ""), site, at: now };
+  t24State = {
+    api: api.replace(/\/+$/, ""),
+    site,
+    at: now - RESOLVER_TTL_MS + RESOLVER_FAILURE_TTL_MS,
+  };
   return t24State;
 }
 
@@ -505,9 +456,12 @@ async function fetchAlemdarStream(
   const m = /flotfUrl\s*=\s*[`'"](https:\/\/[^`'"]+index\.m3u8)/.exec(html);
   if (!m?.[1]) return null;
 
-  cachedAlemdarTemplate = { template: m[1], at: now };
+  const hasTemplate = m[1].includes("${cid}");
+  if (hasTemplate) {
+    cachedAlemdarTemplate = { template: m[1], at: now };
+  }
   return {
-    url: m[1].replace("${cid}", channelId),
+    url: hasTemplate ? m[1].replace("${cid}", channelId) : m[1],
     headers: {
       "User-Agent": DEFAULT_USER_AGENT,
       Referer: site,
@@ -529,8 +483,12 @@ async function fetchMahsunStream(
       timeoutMs: 3_500,
     });
     const matches = html ? Array.from(html.matchAll(/["'](https:\/\/andro\.[^"']+\/checklist\/)["']/g)) : [];
-    base = matches[matches.length - 1]?.[1] ?? "https://andro.evrenesoglu255.click/checklist/";
-    cachedMahsunBase = { base, at: now };
+    const resolvedBase = matches[matches.length - 1]?.[1];
+    base = resolvedBase ?? "https://andro.evrenesoglu255.click/checklist/";
+    cachedMahsunBase = {
+      base,
+      at: resolvedBase ? now : now - RESOLVER_TTL_MS + RESOLVER_FAILURE_TTL_MS,
+    };
   }
 
   return {
@@ -648,9 +606,11 @@ export function findChannelByNativeId(
   );
   if (exactCombined) return exactCombined;
 
-  const withoutPrefix = cleanedRaw.includes(":")
-    ? cleanedRaw.split(":").slice(1).join(":")
-    : cleanedRaw;
+  const withoutPrefix = (
+    cleanedRaw.includes(":")
+      ? cleanedRaw.split(":").slice(1).join(":")
+      : cleanedRaw
+  ).replace(/\.tr$/i, "");
   const searchKey = ultraClean(withoutPrefix);
   if (!searchKey) return null;
 
@@ -662,13 +622,13 @@ export function findChannelByNativeId(
       return ch;
     }
   }
-  if (searchKey.length >= 4) {
+  if (searchKey.length >= 2) {
     for (const ch of channels) {
       const cid = ultraClean(ch.id);
       const cname = ultraClean(ch.name);
       if (
-        (cname.length >= 4 && (cname.includes(searchKey) || searchKey.includes(cname))) ||
-        (cid.length >= 4 && (cid.includes(searchKey) || searchKey.includes(cid)))
+        (cname.length >= 3 && (cname.includes(searchKey) || searchKey.includes(cname))) ||
+        (cid.length >= 3 && (cid.includes(searchKey) || searchKey.includes(cid)))
       ) {
         return ch;
       }
@@ -703,6 +663,7 @@ export async function resolveChannelStreams(
   const canonicalKey = koolKeyFromUrl || extractCanonicalSportKey(ch.tvgId || ch.id || ch.name);
   const sportMap = isSport ? findSportMapping(ch.id || ch.name) : null;
 
+  let blockedErr: unknown = null;
   if (preferredSource !== "direct_only") {
     if (isSport && sportMap) {
       const sportTasks = [
@@ -712,13 +673,25 @@ export async function resolveChannelStreams(
         { id: "ardasports", label: "ArdaSports", priority: 100, p: sportMap.ardasports ? fetchArdaSportsStream(sportMap.ardasports) : Promise.resolve(null) },
         { id: "papazsports", label: "PapazSports", priority: 95, p: sportMap.papazsports ? fetchPapazStream(sportMap.papazsports) : Promise.resolve(null) },
       ];
-      const [settled, koolStreams] = await Promise.all([
-        Promise.all(sportTasks.map((t) => t.p)),
-        canonicalKey ? resolveAllKoolStreams(canonicalKey, ch.name, ch.lang || "tr") : Promise.resolve([]),
+      const [sportSettled, koolSettled] = await Promise.all([
+        Promise.allSettled(sportTasks.map((t) => t.p)),
+        canonicalKey
+          ? resolveAllKoolStreams(canonicalKey, ch.name, ch.lang || "tr").catch((err) => {
+              if (isDomainBlockedError(err)) blockedErr = blockedErr ?? err;
+              return [] as StreamCandidate[];
+            })
+          : Promise.resolve([] as StreamCandidate[]),
       ]);
-      for (let i = 0; i < settled.length; i++) {
-        const res = settled[i];
+      for (let i = 0; i < sportSettled.length; i++) {
+        const entry = sportSettled[i]!;
         const task = sportTasks[i]!;
+        if (entry.status === "rejected") {
+          if (isDomainBlockedError(entry.reason)) {
+            blockedErr = blockedErr ?? entry.reason;
+          }
+          continue;
+        }
+        const res = entry.value;
         if (!res) continue;
         const isPreferred = task.id === preferredSource;
         addUnique(
@@ -735,11 +708,14 @@ export async function resolveChannelStreams(
           }),
         );
       }
-      for (const ks of koolStreams) {
+      for (const ks of koolSettled) {
         addUnique(ks);
       }
     } else if (canonicalKey) {
-      const koolStreams = await resolveAllKoolStreams(canonicalKey, ch.name, ch.lang || "tr");
+      const koolStreams = await resolveAllKoolStreams(canonicalKey, ch.name, ch.lang || "tr").catch((err) => {
+        if (isDomainBlockedError(err)) blockedErr = blockedErr ?? err;
+        return [] as StreamCandidate[];
+      });
       for (const ks of koolStreams) {
         addUnique(ks);
       }
@@ -808,6 +784,10 @@ export async function resolveChannelStreams(
         headers: { "User-Agent": DEFAULT_USER_AGENT, Accept: "*/*" },
       }),
     );
+  }
+
+  if (streams.length === 0 && blockedErr) {
+    throw blockedErr;
   }
 
   streams.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));

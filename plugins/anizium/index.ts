@@ -18,14 +18,14 @@ import {
   rethrowIfDomainBlocked,
   safeRequest,
 } from "./shared/core/http.ts";
-import { finalizeStreams } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId } from "./shared/core/plugin-helpers.ts";
 import { createStream } from "./shared/core/quality.ts";
 import { asciiFold, dedupeStrings } from "./shared/core/text.ts";
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 import {
   collectAnimeSearchTitles,
   resolveAnimeTrackerInfo,
-} from "./shared/core/anime-helpers.ts";
+} from "./shared/core/anime-tracker.ts";
 
 const DEFAULT_API = "https://api.anizium.co";
 const DEFAULT_SITE = "https://anizium.co";
@@ -523,7 +523,7 @@ export default definePlugin({
         const parts = streamId.split(":");
         const head = (parts[0] ?? "").toLowerCase();
         let searchTitles: string[] = [];
-        let tmdbLookupId = parts[0] ?? streamId;
+        let tmdbLookupId = "";
 
         if (head === "kitsu" || head === "mal" || head === "anilist" || head === "anidb") {
           eNum = Number.parseInt(parts[2] ?? "1", 10) || 1;
@@ -534,13 +534,11 @@ export default definePlugin({
           if (tracker.mappedEpisode) eNum = tracker.mappedEpisode;
           tmdbLookupId = tracker.tmdbId ?? "";
         } else {
-          if (parts.length >= 2) {
-            const pS = Number.parseInt(parts[1] ?? "1", 10);
-            const pE = Number.parseInt(parts[2] ?? "1", 10);
-            if (!Number.isNaN(pS)) sNum = pS;
-            if (!Number.isNaN(pE)) eNum = pE;
-            isMovie = parts.length < 3;
-          }
+          const route = parseRouteId(streamId);
+          isMovie = route.mediaType === "movie" && !streamId.includes(":series:") && !streamId.includes("series::") && parts.length < 3;
+          sNum = route.season;
+          eNum = route.episode;
+          tmdbLookupId = route.id;
         }
 
         if (tmdbLookupId) {
@@ -569,8 +567,8 @@ export default definePlugin({
         params.episode = eNum;
       }
 
-      const auth = await resolveAniziumAuth(apiBase, siteOrigin);
-      const srcRaw = await aniziumFetchRaw(
+      let auth = await resolveAniziumAuth(apiBase, siteOrigin);
+      let srcRaw = await aniziumFetchRaw(
         apiBase,
         siteOrigin,
         "/anime/source",
@@ -584,7 +582,19 @@ export default definePlugin({
         } catch {
           // Ignore cache clear failure.
         }
-        return { streams: [] };
+        auth = await resolveAniziumAuth(apiBase, siteOrigin);
+        if (auth) {
+          srcRaw = await aniziumFetchRaw(
+            apiBase,
+            siteOrigin,
+            "/anime/source",
+            params,
+            auth,
+          );
+        }
+        if (!srcRaw || srcRaw.status === 401) {
+          return { streams: [] };
+        }
       }
       if (srcRaw.status < 200 || srcRaw.status >= 300) return { streams: [] };
 

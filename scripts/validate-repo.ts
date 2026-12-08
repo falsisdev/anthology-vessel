@@ -5,6 +5,7 @@ import type {
   ContentCategory,
   PluginCapability,
   PluginManifest,
+  PluginUiModuleSurface,
   RepoIndex,
   SettingFieldType,
 } from "vessel";
@@ -16,6 +17,8 @@ const VALID_CAPABILITIES = new Set<PluginCapability>([
   "live_tv",
   "subtitles",
   "extractor",
+  "stream",
+  "debrid",
 ]);
 const VALID_CONTENT_TYPES = new Set<ContentCategory>([
   "movie",
@@ -29,6 +32,34 @@ const VALID_SETTING_TYPES = new Set<SettingFieldType>([
   "toggle",
   "select",
 ]);
+const VALID_UI_SURFACES = new Set<PluginUiModuleSurface>([
+  "navbar_page",
+  "navbar_popover",
+  "home_widget",
+  "details_widget",
+  "live_tv_widget",
+]);
+const IMPLICIT_HOSTS = [
+  "api.themoviedb.org",
+  "raw.githubusercontent.com",
+  "api.ani.zip",
+  "graphql.anilist.co",
+  "kitsu.io",
+  "ha.vixolity.com",
+  "enc-dec.app",
+  "rest.opensubtitles.org",
+  "opensubtitles-v3.strem.io",
+];
+
+function hasNestedConfigKey(cfg: Record<string, unknown>, dotPath: string): boolean {
+  const parts = dotPath.split(".");
+  let cur: unknown = cfg;
+  for (const part of parts) {
+    if (!cur || typeof cur !== "object" || !(part in cur)) return false;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur !== undefined;
+}
 
 function checkAst(filePath: string, sourceText: string, pluginDir: string, errors: string[]): void {
   const sf = ts.createSourceFile(
@@ -94,9 +125,8 @@ function domainCovered(host: string, allowed: string[]): boolean {
     const p = pattern.toLowerCase().trim();
     if (p === h) return true;
     if (p.startsWith("*.")) {
-      const suffix = p.slice(1); // .example.com
-      const apex = p.slice(2);
-      if (h === apex || h.endsWith(suffix)) return true;
+      const suffix = p.slice(1); // .example.com (matches Rust security.rs: does not match apex)
+      if (h.endsWith(suffix)) return true;
     }
   }
   return false;
@@ -104,6 +134,10 @@ function domainCovered(host: string, allowed: string[]): boolean {
 
 function main(): void {
   const errors: string[] = [];
+  const configPath = path.join(ROOT, "config.json");
+  const rootConfig = fs.existsSync(configPath)
+    ? (JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>)
+    : {};
   const repoPath = path.join(ROOT, "repo.json");
   if (!fs.existsSync(repoPath)) {
     throw new Error("repo.json does not exist. Run 'npm run sync' first.");
@@ -190,6 +224,19 @@ function main(): void {
         );
       }
     }
+    const seenUiIds = new Set<string>();
+    for (const mod of manifest.uiModules ?? []) {
+      if (!mod.id || !mod.title) {
+        errors.push(`${entry.id}/manifest.json: uiModule missing id or title`);
+      }
+      if (seenUiIds.has(mod.id)) {
+        errors.push(`${entry.id}/manifest.json: duplicate uiModule id '${mod.id}'`);
+      }
+      seenUiIds.add(mod.id);
+      if (!VALID_UI_SURFACES.has(mod.surface)) {
+        errors.push(`${entry.id}/manifest.json: invalid uiModule surface '${String(mod.surface)}'`);
+      }
+    }
 
     const entryPath = path.join(pluginDir, manifest.entry);
     if (!fs.existsSync(entryPath)) {
@@ -202,26 +249,30 @@ function main(): void {
     }
 
     const tsFiles = collectTsFiles(pluginDir);
-    let usesTmdb = false;
-    let usesRemoteConfig = false;
+    const detectedHosts = new Set<string>();
+    const cfgPathRe =
+      /(?:configString|configStringArray|configNumber|resolveBaseUrl)\(\s*["']([^"']+)["']/g;
 
     for (const tf of tsFiles) {
       const code = fs.readFileSync(tf, "utf8");
       checkAst(tf, code, pluginDir, errors);
-      if (code.includes("api.themoviedb.org")) usesTmdb = true;
-      if (code.includes("raw.githubusercontent.com")) usesRemoteConfig = true;
+      for (const host of IMPLICIT_HOSTS) {
+        if (code.includes(host)) detectedHosts.add(host);
+      }
+      let m: RegExpExecArray | null;
+      cfgPathRe.lastIndex = 0;
+      while ((m = cfgPathRe.exec(code)) !== null) {
+        const dotPath = m[1];
+        if (dotPath && !hasNestedConfigKey(rootConfig, dotPath)) {
+          errors.push(`${entry.id}: config dotPath '${dotPath}' missing in config.json (${path.relative(ROOT, tf)})`);
+        }
+      }
     }
 
-    if (usesTmdb && !domainCovered("api.themoviedb.org", manifest.domains ?? [])) {
-      errors.push(`${entry.id}: imports TMDB helper without 'api.themoviedb.org' in domains`);
-    }
-    if (
-      usesRemoteConfig &&
-      !domainCovered("raw.githubusercontent.com", manifest.domains ?? [])
-    ) {
-      errors.push(
-        `${entry.id}: imports remote config helper without 'raw.githubusercontent.com' in domains`,
-      );
+    for (const host of detectedHosts) {
+      if (!domainCovered(host, manifest.domains ?? [])) {
+        errors.push(`${entry.id}: references '${host}' without covering entry in manifest domains`);
+      }
     }
   }
 

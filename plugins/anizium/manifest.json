@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "anizium",
   "name": "Anizium",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "author": "falsisdev",
   "description": "Anizium (anizium.co) 4K & 1080p Türkçe Dublaj/Altyazılı anime akışları ve WebVTT altyazıları.",
   "entry": "index.ts",
@@ -64,22 +64,13 @@
     }
   ],
   "files": [
-    "shared/core/anime-helpers.ts",
+    "shared/core/anime-tracker.ts",
     "shared/core/config.ts",
     "shared/core/http.ts",
     "shared/core/plugin-helpers.ts",
     "shared/core/quality.ts",
     "shared/core/text.ts",
-    "shared/core/tmdb.ts",
-    "shared/extractors/bysezo.ts",
-    "shared/extractors/closeload.ts",
-    "shared/extractors/okru.ts",
-    "shared/extractors/pilavyer.ts",
-    "shared/extractors/sibnet.ts",
-    "shared/extractors/tauvideo.ts",
-    "shared/extractors/video-hosts.ts",
-    "shared/extractors/vidmoly.ts",
-    "shared/extractors/youtube.ts"
+    "shared/core/tmdb.ts"
   ],
   "icon": "https://raw.githubusercontent.com/falsisdev/anthology-vessel/main/assets/anizium.png"
 }

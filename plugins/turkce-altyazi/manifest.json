@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "turkce-altyazi",
+  "name": "Türkçe Altyazı (OpenSubtitles)",
+  "version": "1.1.0",
+  "author": "falsisdev",
+  "description": "OpenSubtitles REST (GZIP/CP1254 çözmeli) ve Stremio v3 üzerinden tüm film, dizi ve animeler için Türkçe/İngilizce altyazı sağlayıcısı.",
+  "entry": "index.ts",
+  "capabilities": [
+    "subtitles"
+  ],
+  "contentTypes": [
+    "movie",
+    "series",
+    "anime"
+  ],
+  "languages": [
+    "tr",
+    "en"
+  ],
+  "domains": [
+    "rest.opensubtitles.org",
+    "dl.opensubtitles.org",
+    "opensubtitles-v3.strem.io",
+    "subs5.strem.io",
+    "api.themoviedb.org",
+    "raw.githubusercontent.com"
+  ],
+  "settingsSchema": [],
+  "files": [
+    "shared/core/http.ts",
+    "shared/core/text.ts",
+    "shared/core/tmdb.ts"
+  ],
+  "icon": "https://raw.githubusercontent.com/falsisdev/anthology-vessel/main/assets/logo_1_transparent.png"
+}

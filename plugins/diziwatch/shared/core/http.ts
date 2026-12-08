@@ -51,7 +51,10 @@ export async function safeRequest(
     return await http.get(url, {
       timeoutMs: opts?.timeoutMs ?? 10_000,
       followRedirects: opts?.followRedirects ?? true,
-      headers: opts?.headers ?? { "User-Agent": DEFAULT_USER_AGENT },
+      headers: {
+        "User-Agent": DEFAULT_USER_AGENT,
+        ...(opts?.headers ?? {}),
+      },
     });
   } catch (err) {
     rethrowIfDomainBlocked(err);
@@ -68,15 +71,6 @@ export async function fetchText(
     return null;
   }
   return res.text();
-}
-
-export async function fetchTextAnyStatus(
-  url: string,
-  opts?: HttpRequestOptions,
-): Promise<{ status: number; url: string; body: string } | null> {
-  const res = await safeRequest(url, opts);
-  if (!res) return null;
-  return { status: res.status, url: res.url, body: res.text() };
 }
 
 export async function fetchJson<T = unknown>(
@@ -148,31 +142,5 @@ export async function postJson<T = unknown>(
   } catch (err) {
     rethrowIfDomainBlocked(err);
     return null;
-  }
-}
-
-/**
- * Lightweight playability probe for fragile/dead HLS playlists (such as FilmModu storage).
- */
-export async function probeUrlReachable(
-  url: string,
-  headers?: Record<string, string>,
-  timeoutMs = 3_500,
-): Promise<boolean> {
-  try {
-    const res = await http.request({
-      method: "GET",
-      url,
-      timeoutMs,
-      headers: {
-        Range: "bytes=0-1024",
-        "User-Agent": DEFAULT_USER_AGENT,
-        ...(headers ?? {}),
-      },
-    });
-    return res.status >= 200 && res.status < 400;
-  } catch (err) {
-    rethrowIfDomainBlocked(err);
-    return false;
   }
 }

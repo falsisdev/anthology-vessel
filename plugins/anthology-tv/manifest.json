@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "anthology-tv",
   "name": "Anthology Canlı TV",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "author": "falsisdev",
   "description": "Tüm Türkçe Ulusal, Spor, Haber, Sinema, Belgesel, Çocuk, Müzik ve Yerel Canlı TV kanalları tek bir birleşik Vessel eklentisinde.",
   "entry": "index.ts",
@@ -73,6 +73,19 @@
       ]
     }
   ],
+  "uiModules": [
+    {
+      "id": "anthology-tv-sports-board",
+      "title": "Canlı Yayın & Spor Rehberi",
+      "description": "Spor, Ulusal ve Haber kanallarına hızlı erişim",
+      "surface": "live_tv_widget",
+      "defaultCols": 12,
+      "minCols": 6,
+      "maxCols": 12,
+      "defaultHeight": "standard",
+      "refreshIntervalSecs": 900
+    }
+  ],
   "files": [
     "channels-data.ts",
     "shared/core/config.ts",
@@ -81,6 +94,7 @@
     "shared/core/kool-catalog.ts",
     "shared/core/kool.ts",
     "shared/core/live-tv.ts",
+    "shared/core/m3u.ts",
     "shared/core/quality.ts",
     "shared/core/text.ts",
     "shared/extractors/youtube.ts"

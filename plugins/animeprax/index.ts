@@ -13,9 +13,10 @@ import {
   buildHeaders,
   fetchJson,
   fetchText,
+  isDomainBlockedError,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
-import { finalizeStreams, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
 import { absoluteUrl, decodeHtmlEntities } from "./shared/core/text.ts";
 import { resolveTmdbIdentity, tmdbBuildMediaDetail, tmdbSearch } from "./shared/core/tmdb.ts";
 import {
@@ -103,17 +104,19 @@ export default definePlugin({
 
   async search(query, _filters, page): Promise<SearchPage> {
     try {
-      if (page > 1 || !query.trim()) return { items: [], hasMore: false };
+      if (!query.trim()) return { items: [], hasMore: false };
       const base = await resolveBaseUrl("urls.anime.animeprax.base", DEFAULT_BASE, "mirrorUrl");
-      const hits = await searchPraxNative(query.trim(), base);
-      if (hits && hits.length > 0) return { items: hits, hasMore: false };
+      if (page === 1) {
+        const hits = await searchPraxNative(query.trim(), base);
+        if (hits && hits.length > 0) return { items: hits, hasMore: false };
+      }
 
       return tmdbSearch({
         idPrefix: "animeprax",
         query: query.trim(),
         mediaType: "series",
         isAnime: true,
-        page: 1,
+        page,
       });
     } catch (err) {
       rethrowIfDomainBlocked(err);
@@ -202,17 +205,11 @@ export default definePlugin({
         eNum = Number.parseInt(parts[3] ?? "1", 10) || 1;
         fallbackTitles = [slug.replace(/-/g, " ")];
       } else {
-        const parts = streamId.split(":");
-        const idToken =
-          streamId.startsWith("tmdb:") || streamId.startsWith("animeprax:")
-            ? parts[1] ?? streamId
-            : parts[0] ?? streamId;
-        const offset =
-          streamId.startsWith("tmdb:") || streamId.startsWith("animeprax:") ? 2 : 1;
-        sNum = Number.parseInt(parts[offset] ?? "1", 10) || 1;
-        eNum = Number.parseInt(parts[offset + 1] ?? "1", 10) || 1;
+        const route = parseRouteId(streamId);
+        sNum = route.season;
+        eNum = route.episode;
 
-        const identity = await resolveTmdbIdentity(idToken, "series");
+        const identity = await resolveTmdbIdentity(route.id, "series");
         if (identity) {
           fallbackTitles = collectAnimeSearchTitles(identity);
           for (const q of fallbackTitles.slice(0, 2)) {
@@ -232,6 +229,7 @@ export default definePlugin({
       }
 
       const out: StreamCandidate[] = [];
+      let blockedErr: unknown = null;
       if (slug) {
         const epPageUrl = `${base}/anime/${slug}/season/${sNum}/episode/${eNum}`;
         const epHtml = await fetchText(epPageUrl, {
@@ -266,7 +264,7 @@ export default definePlugin({
             }
           }
           if (embedUrls.length > 0) {
-            const resolved = await Promise.all(
+            const resolved = await Promise.allSettled(
               embedUrls.slice(0, 6).map((u) =>
                 extractByEmbedUrl(u, {
                   sourceLabel: "AnimePraX",
@@ -276,7 +274,13 @@ export default definePlugin({
                 }),
               ),
             );
-            out.push(...resolved.flat());
+            for (const res of resolved) {
+              if (res.status === "fulfilled") {
+                out.push(...res.value);
+              } else if (isDomainBlockedError(res.reason)) {
+                blockedErr = blockedErr ?? res.reason;
+              }
+            }
           }
         }
       }
@@ -285,6 +289,9 @@ export default definePlugin({
         out.push(
           ...(await resolveDiziWatchAnimeFallback(fallbackTitles, sNum, eNum, "AnimePraX")),
         );
+      }
+      if (out.length === 0 && blockedErr) {
+        throw blockedErr;
       }
       return finalizeStreams(out);
     } catch (err) {

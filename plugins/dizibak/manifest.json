@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "dizibak",
   "name": "DiziBak",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "author": "falsisdev",
   "description": "DiziBak (dizibak.net) canlı AJAX arama ve Dean Edwards çözücülü yabancı dizi 1080p HLS arşivi.",
   "entry": "index.ts",
@@ -11,7 +11,8 @@
     "search"
   ],
   "contentTypes": [
-    "series"
+    "series",
+    "movie"
   ],
   "languages": [
     "tr",
@@ -19,6 +20,7 @@
   ],
   "domains": [
     "dizibak.net",
+    "www.dizibak.net",
     "player.dizibak.net",
     "d1iz-b0ok.xyz",
     "*.d1iz-b0ok.xyz",

@@ -1,7 +1,7 @@
 import type { StreamCandidate } from "vessel";
 import { configString } from "../config.ts";
 import { buildHeaders, fetchJson, safeRequest } from "../http.ts";
-import { dedupeStrings, titleSimilarity, ultraClean } from "../text.ts";
+import { asciiFold, dedupeStrings, titleSimilarity, ultraClean } from "../text.ts";
 import type { ResolvedTmdbIdentity } from "../tmdb.ts";
 import { extractTauVideo } from "../../extractors/tauvideo.ts";
 
@@ -98,12 +98,23 @@ export async function resolveAnimecixByIdentity(opts: {
       (opts.exactTmdbOnly
         ? undefined
         : list.find((item) => {
-            const c = ultraClean(item.name || item.name_english || "");
+            const rawCand = item.name || item.name_english || "";
+            const normCand = asciiFold(rawCand)
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, " ")
+              .trim();
+            const normQ = asciiFold(q)
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, " ")
+              .trim();
+            const c = ultraClean(rawCand);
             const qc = ultraClean(q);
             return Boolean(
               c &&
                 qc &&
-                (c.includes(qc) || qc.includes(c) || titleSimilarity(c, qc) >= 0.65),
+                (c.includes(qc) ||
+                  qc.includes(c) ||
+                  (normCand && normQ && titleSimilarity(normCand, normQ) >= 0.65)),
             );
           }));
     if (matched) {

@@ -7,6 +7,8 @@ import type {
   SearchPage,
   StreamCandidate,
   StreamResult,
+  UiDslDocument,
+  UiDslMediaItem,
 } from "vessel";
 import { configString, readToggleSetting } from "./shared/core/config.ts";
 import {
@@ -19,7 +21,11 @@ import {
   resolveVidlinkByIdentity,
 } from "./shared/core/exact-tmdb-sources.ts";
 import { isDomainBlockedError, rethrowIfDomainBlocked } from "./shared/core/http.ts";
-import { finalizeStreams, getTmdbBackedMovieDetails } from "./shared/core/plugin-helpers.ts";
+import {
+  finalizeStreams,
+  getTmdbBackedMovieDetails,
+  parseRouteId,
+} from "./shared/core/plugin-helpers.ts";
 import {
   resolveTmdbIdentity,
   tmdbDiscoverFeed,
@@ -37,6 +43,19 @@ function parsePlusStreamId(streamId: string): {
   episode: number;
   explicitAnime: boolean;
 } {
+  const explicitAnime =
+    streamId.includes(":anime:") || streamId.startsWith("anime::");
+  if (streamId.includes("::")) {
+    const route = parseRouteId(streamId);
+    return {
+      explicitAnime,
+      typeHint: route.mediaType === "series" ? "series" : "movie",
+      idToken: route.id,
+      season: route.season,
+      episode: route.episode,
+    };
+  }
+
   const parts = streamId.split(":");
   const head = parts[0] ?? "";
 
@@ -60,22 +79,13 @@ function parsePlusStreamId(streamId: string): {
     };
   }
 
-  if (parts.length >= 3) {
-    return {
-      explicitAnime: false,
-      typeHint: "series",
-      idToken: head || streamId,
-      season: Number.parseInt(parts[1] ?? "1", 10) || 1,
-      episode: Number.parseInt(parts[2] ?? "1", 10) || 1,
-    };
-  }
-
+  const route = parseRouteId(streamId);
   return {
-    explicitAnime: false,
-    typeHint: "movie",
-    idToken: head || streamId,
-    season: 1,
-    episode: 1,
+    explicitAnime,
+    typeHint: route.mediaType === "series" ? "series" : "movie",
+    idToken: route.id,
+    season: route.season,
+    episode: route.episode,
   };
 }
 
@@ -137,7 +147,12 @@ export default definePlugin({
 
   async search(query, filters, page): Promise<SearchPage> {
     try {
-      const typeFilter = (filters["contentType"] ?? filters["type"] ?? "").toLowerCase();
+      const typeFilter = (
+        filters["mediaType"] ??
+        filters["contentType"] ??
+        filters["type"] ??
+        ""
+      ).toLowerCase();
       return await tmdbSearch({
         idPrefix: ID_PREFIX,
         query,
@@ -194,11 +209,11 @@ export default definePlugin({
         customVidlinkUrl,
       ] = await Promise.all([
         readToggleSetting("enableVixolity", true),
-        readToggleSetting("enableVidlink", true),
+        readToggleSetting("enableVidlink", false),
         readToggleSetting("enableHdFilmDelisi", true),
         readToggleSetting("enableSinemaCx", true),
         readToggleSetting("enableAnimecix", true),
-        readToggleSetting("enableSeicode", true),
+        readToggleSetting("enableSeicode", false),
         readToggleSetting("enableSonAnime", true),
         storage.getSetting<string>("vidlinkMirror"),
       ]);
@@ -313,6 +328,100 @@ export default definePlugin({
     } catch (err) {
       rethrowIfDomainBlocked(err);
       return { streams: [] };
+    }
+  },
+
+  async renderModule(moduleId): Promise<UiDslDocument | null> {
+    if (moduleId !== "anthology-plus-discover") return null;
+    try {
+      const [movies, series, anime] = await Promise.all([
+        tmdbDiscoverFeed({
+          idPrefix: ID_PREFIX,
+          mediaType: "movie",
+          sortBy: "popularity.desc",
+        }),
+        tmdbDiscoverFeed({
+          idPrefix: ID_PREFIX,
+          mediaType: "series",
+          sortBy: "popularity.desc",
+        }),
+        tmdbDiscoverFeed({
+          idPrefix: ID_PREFIX,
+          mediaType: "series",
+          isAnime: true,
+          originCountry: "JP",
+          withGenres: "16",
+          sortBy: "popularity.desc",
+        }),
+      ]);
+
+      const toRowItems = (list: typeof movies): UiDslMediaItem[] =>
+        list.slice(0, 12).map((item) => ({
+          nativeId: item.nativeId,
+          title: item.title,
+          subtitle: item.year ? String(item.year) : undefined,
+          poster: item.poster,
+          badge: item.rating ? `★ ${item.rating}` : undefined,
+        }));
+
+      return {
+        schemaVersion: 1,
+        title: "Anthology+ Keşfet",
+        badge: "CANLI",
+        refreshSecs: 1800,
+        root: {
+          type: "column",
+          gap: 10,
+          children: [
+            {
+              type: "row",
+              gap: 10,
+              wrap: true,
+              children: [
+                { type: "live_dot", label: "Küresel Türkçe Akış Motoru Aktif" },
+                {
+                  type: "button",
+                  label: "Yenile",
+                  variant: "secondary",
+                  action: { kind: "refresh_module" },
+                },
+              ],
+            },
+            {
+              type: "tabs",
+              tabs: [
+                {
+                  id: "movies",
+                  label: "Popüler Filmler",
+                  content: {
+                    type: "media_card_row",
+                    items: toRowItems(movies),
+                  },
+                },
+                {
+                  id: "series",
+                  label: "Popüler Diziler",
+                  content: {
+                    type: "media_card_row",
+                    items: toRowItems(series),
+                  },
+                },
+                {
+                  id: "anime",
+                  label: "Popüler Animeler",
+                  content: {
+                    type: "media_card_row",
+                    items: toRowItems(anime),
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      };
+    } catch (err) {
+      rethrowIfDomainBlocked(err);
+      return null;
     }
   },
 });

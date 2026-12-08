@@ -74,7 +74,14 @@ async function resolveIframe(src: string, base: string): Promise<StreamCandidate
     headers: buildHeaders(`${base}/`),
   });
   if (!rawHtml) return [];
-  const unpacked = rawHtml.includes("eval(function(p,a,c,k,e,") ? unpack(rawHtml) : rawHtml;
+  let unpacked = rawHtml;
+  if (rawHtml.includes("eval(function(p,a,c,k,e,")) {
+    try {
+      unpacked = unpack(rawHtml);
+    } catch {
+      unpacked = rawHtml;
+    }
+  }
   const pool = `${rawHtml}\n${unpacked}`;
   const out: StreamCandidate[] = [];
   const seen = new Set<string>();
@@ -166,21 +173,33 @@ export default definePlugin({
       }
       const title = identity.title || queryOrId;
       const tmdbId = identity.tmdbId;
-      const sNum = identity.seasons[0]?.season ?? 1;
-      const episodes = await tmdbGetSeasonEpisodes(
-        tmdbId,
-        sNum,
-        (s, ep) => `yt:${encodeURIComponent(title)}:${s}:${ep}:${tmdbId}`,
+      const validSeasons = identity.seasons.filter((s) => s.season > 0).slice(0, 12);
+      const seasonNums = validSeasons.length > 0 ? validSeasons.map((s) => s.season) : [1];
+      const seasonEpLists = await Promise.all(
+        seasonNums.map((sNum) =>
+          tmdbGetSeasonEpisodes(
+            tmdbId,
+            sNum,
+            (s, ep) => `yt:${encodeURIComponent(title)}:${s}:${ep}:${tmdbId}`,
+          ),
+        ),
       );
+      const episodes = seasonEpLists.flat();
       return {
         nativeId,
         type: "series",
         title,
+        originalTitle: identity.originalTitle,
         year: identity.year,
         poster: identity.poster,
         backdrop: identity.backdrop,
         synopsis: identity.synopsis,
         genres: identity.genres,
+        rating: identity.rating,
+        externalIds: {
+          tmdb: identity.tmdbId,
+          imdb: identity.imdbId,
+        },
         seasons: identity.seasons,
         episodes,
       };
@@ -200,7 +219,7 @@ export default definePlugin({
       for (const a of doc.select('a[href*="bolum"]')) {
         const href = a.attr("href");
         if (!href) continue;
-        const parsed = parseSeasonEpisode(a.text() || href, 1);
+        const parsed = parseSeasonEpisode(href, 1) ?? parseSeasonEpisode(a.text(), 1);
         const s = parsed?.season ?? 1;
         const e = parsed?.episode ?? episodes.length + 1;
         episodes.push({
@@ -265,7 +284,14 @@ export default definePlugin({
         }));
         const best = pickBestCandidate(cands, identity.title, identity.originalTitle);
         if (best && titleSimilarity(best.title, identity.title) >= 0.5) {
-          const epHtml = await fetchText(best.url, { headers: buildHeaders(`${base}/`) });
+          const detail = await this.getDetails!(`series:${encodeURIComponent(best.url)}`);
+          const ep = detail.episodes.find(
+            (x) => x.season === route.season && x.episode === route.episode,
+          );
+          const targetEpUrl = ep?.streamId.startsWith("ep:")
+            ? decodeURIComponent(ep.streamId.slice(3))
+            : best.url;
+          const epHtml = await fetchText(targetEpUrl, { headers: buildHeaders(`${base}/`) });
           if (epHtml) {
             for (const f of extractUniqueFrameUrls(epHtml, base)) {
               const resolved = await resolveIframe(f, base);

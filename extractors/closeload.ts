@@ -130,10 +130,35 @@ export async function extractCloseLoad(
   };
 
   const subtitles: SubtitleTrack[] = [];
-  const tracksMatch = /tracks\s*:\s*(\[[^\]]+\])/i.exec(lastHtml);
-  if (tracksMatch?.[1]) {
+  const tracksPrefix = /tracks\s*:\s*\[/i.exec(lastHtml);
+  let tracksJson: string | null = null;
+  if (tracksPrefix) {
+    const startIdx = tracksPrefix.index + tracksPrefix[0].length - 1;
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    for (let i = startIdx; i < lastHtml.length; i++) {
+      const ch = lastHtml[i]!;
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === "\"") inStr = false;
+      } else {
+        if (ch === "\"") inStr = true;
+        else if (ch === "[") depth++;
+        else if (ch === "]") {
+          depth--;
+          if (depth === 0) {
+            tracksJson = lastHtml.slice(startIdx, i + 1);
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (tracksJson) {
     try {
-      const rawTracks = JSON.parse(tracksMatch[1]) as CloseLoadTrack[];
+      const rawTracks = JSON.parse(tracksJson) as CloseLoadTrack[];
       for (let i = 0; i < rawTracks.length; i++) {
         const track = rawTracks[i];
         if (!track?.file || track.kind !== "captions") continue;
@@ -157,14 +182,24 @@ export async function extractCloseLoad(
     }
   }
 
+  const lowerLabel = sourceLabel.toLowerCase();
+  const isDubOrDual =
+    lowerLabel.includes("dublaj") ||
+    lowerLabel.includes("dual") ||
+    lowerLabel.includes("türkçe") ||
+    !lowerLabel.includes("altyaz");
+  const hasSubs = subtitles.length > 0;
   const stream = createStream({
     url: streamUrl,
     kind: "hls",
     quality: "1080p",
-    label: `${sourceLabel} • CloseLoad • 1080p Dual HLS`,
-    audioType: "dub",
-    language: "tr",
-    flags: ["multi_audio", "subtitled"],
+    label: `${sourceLabel} • CloseLoad • 1080p ${isDubOrDual ? "HLS" : "Altyazılı HLS"}`,
+    audioType: isDubOrDual ? "dub" : "sub",
+    language: isDubOrDual ? "tr" : "original",
+    flags: [
+      ...(isDubOrDual ? (["multi_audio"] as const) : []),
+      ...(hasSubs ? (["subtitled"] as const) : []),
+    ],
     headers: embedHeaders,
     subtitles,
   });

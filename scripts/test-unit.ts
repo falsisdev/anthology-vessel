@@ -3,13 +3,18 @@ import nodeCrypto from "node:crypto";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import type { PluginManifest } from "vessel";
-import { installVesselMockHooks, setActivePluginContext } from "./vessel-mock.ts";
+const { installVesselMockHooks, setActivePluginContext } = await import("./vessel-mock.ts");
 
 installVesselMockHooks();
 
+const { gzipSync } = await import("node:zlib");
 const { http, html, crypto, storage, unpack, evalWithEnv } = await import("vessel");
 const { clearConfigCache, configString, readToggleSetting } = await import("../core/config.ts");
 const { SEICODE_TMDB_MAP } = await import("../core/exact-tmdb-sources.ts");
+const { extractCanonicalSportKey, findChannelByNativeId, parseLiveM3uText } = await import(
+  "../core/live-tv.ts"
+);
+const { parseRouteId, pickBestCandidate } = await import("../core/plugin-helpers.ts");
 const { tmdbSearch, tmdbBuildMediaDetail } = await import("../core/tmdb.ts");
 const { ultraClean, titleSimilarity, parseSeasonEpisode, slugify } = await import(
   "../core/text.ts"
@@ -18,6 +23,8 @@ const { createStream, sortStreamsByQuality } = await import("../core/quality.ts"
 const { channelLangLabel } = await import("../core/epg.ts");
 const { isDomainBlockedError } = await import("../core/http.ts");
 const { parseVixolitySubtitles } = await import("../extractors/vixolity.ts");
+const { extractCloseLoad } = await import("../extractors/closeload.ts");
+const { extractPilavyer } = await import("../extractors/pilavyer.ts");
 const { decryptAes256Gcm, decryptBysePayload } = await import("../extractors/bysezo.ts");
 
 async function runTests(): Promise<void> {
@@ -34,6 +41,11 @@ async function runTests(): Promise<void> {
 
   await assert.rejects(
     () => http.get("https://evil.invalid/test"),
+    (err: unknown) => isDomainBlockedError(err),
+  );
+  // Wildcard *.trusted.org must NOT match apex trusted.org (matches Rust security.rs)
+  await assert.rejects(
+    () => http.get("https://trusted.org/test"),
     (err: unknown) => isDomainBlockedError(err),
   );
 
@@ -65,7 +77,8 @@ async function runTests(): Promise<void> {
   );
   const link = doc.selectOne("#list .card > a[data-id='99']");
   assert.ok(link);
-  assert.equal(link.text(), "Matrix");
+  assert.equal(link.text(), " Matrix ");
+  assert.equal(link.text().trim(), "Matrix");
   assert.equal(link.attr("href"), "/film/1");
 
   // 5. Crypto & EPG roundtrip
@@ -81,12 +94,13 @@ async function runTests(): Promise<void> {
   );
   assert.equal(channelLangLabel("tr"), "Türkçe");
 
-  // 6. Vixolity subtitle parsing & unpacker
+  // 6. Vixolity subtitle parsing (order-independent attributes) & unpacker
   const subs = parseVixolitySubtitles(
-    '#EXT-X-MEDIA:TYPE=SUBTITLES,NAME="Türkçe",LANGUAGE="tur",URI="https://ha.vixolity.com/tr.vtt"',
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,URI="https://ha.vixolity.com/tr.vtt",NAME="Türkçe",LANGUAGE="tur"\n#EXT-X-MEDIA:TYPE=SUBTITLES,LANGUAGE="eng",NAME="English",URI="https://ha.vixolity.com/en.vtt"',
   );
-  assert.equal(subs.length, 1);
+  assert.equal(subs.length, 2);
   assert.equal(subs[0]?.lang, "tur");
+  assert.equal(subs[1]?.label, "English");
 
   const unpacked = unpack(
     "eval(function(p,a,c,k,e,d){return p}('0 1=\"2\";',3,3,'var|x|ok'.split('|'),0,{}))",
@@ -100,7 +114,7 @@ async function runTests(): Promise<void> {
   );
   assert.equal(val, "closeload.com|VesselB");
 
-  // 8. Toggle settings & exact TMDB map
+  // 8. Toggle settings, route parser, candidate matcher, sport keys & exact TMDB map
   setActivePluginContext(
     {
       schemaVersion: 1,
@@ -115,14 +129,77 @@ async function runTests(): Promise<void> {
         { key: "enableB", label: "B", type: "toggle", default: false },
       ],
     },
-    { enableC: "false", enableD: "1" },
+    { enableA: true, enableB: false, enableC: "false", enableD: "1" },
   );
-  assert.equal(await readToggleSetting("enableA", true), true);
+  assert.equal(await readToggleSetting("enableA", false), true);
   assert.equal(await readToggleSetting("enableB", true), false);
   assert.equal(await readToggleSetting("enableC", true), false);
   assert.equal(await readToggleSetting("enableD", false), true);
-  assert.equal(await readToggleSetting("enableUnset", true), true);
+  assert.equal(await readToggleSetting("enableUnset", false), false);
   assert.equal(SEICODE_TMDB_MAP["127532"], "solo-leveling");
+
+  assert.deepEqual(parseRouteId("movie::tt0133093"), {
+    isTmdb: true,
+    mediaType: "movie",
+    id: "tt0133093",
+    season: 1,
+    episode: 1,
+  });
+  assert.deepEqual(parseRouteId("series::tt0903747:2:4"), {
+    isTmdb: true,
+    mediaType: "series",
+    id: "tt0903747",
+    season: 2,
+    episode: 4,
+  });
+  assert.deepEqual(parseRouteId("anime::5114:1:12"), {
+    isTmdb: true,
+    mediaType: "series",
+    id: "5114",
+    season: 1,
+    episode: 12,
+  });
+  assert.deepEqual(parseRouteId("tmdb:1396:3:7"), {
+    isTmdb: true,
+    mediaType: "series",
+    id: "1396",
+    season: 3,
+    episode: 7,
+  });
+
+  assert.equal(
+    pickBestCandidate([{ title: "Completely Unrelated Film", year: 2020 }], "The Matrix", undefined, 1999),
+    null,
+  );
+  assert.equal(
+    pickBestCandidate(
+      [
+        { title: "The Matrix", year: 2021 },
+        { title: "The Matrix", year: 1999 },
+      ],
+      "The Matrix",
+      undefined,
+      1999,
+    )?.year,
+    1999,
+  );
+
+  assert.equal(extractCanonicalSportKey("TV 8.5"), "tv85");
+  assert.equal(extractCanonicalSportKey("tvnet"), "tvnet");
+  assert.equal(extractCanonicalSportKey("beIN Sports 1"), "beinsports1");
+  assert.equal(extractCanonicalSportKey("beinsportsmax2.tr"), "beinsportsmax2");
+
+  const sampleM3u = [
+    "#EXTINF:-1 tvg-id=\"ATV.tr\" tvg-name=\"ATV\" group-title=\"Ulusal\" tvg-backup2=\"https://b2.example/atv.m3u8\" tvg-src=\"HD|https://s1.example/atv.m3u8\",ATV",
+    "https://main.example/atv.m3u8",
+    "#EXTINF:-1 tvg-id=\"TV8.tr\" tvg-name=\"TV8\" group-title=\"Ulusal\",TV8",
+    "https://main.example/tv8.m3u8",
+  ].join("\n");
+  const parsedM3u = parseLiveM3uText(sampleM3u);
+  assert.equal(parsedM3u[0]?.urls.includes("https://b2.example/atv.m3u8"), true);
+  assert.equal(parsedM3u[0]?.namedSources.length, 1);
+  assert.equal(findChannelByNativeId(parsedM3u, "atv.tr")?.id, "atv");
+  assert.equal(findChannelByNativeId(parsedM3u, "live:tv8")?.id, "tv8");
 
   // 9. Persistent storage config cache avoids remote HTTP fetch when fresh
   clearConfigCache();
@@ -389,6 +466,125 @@ async function runTests(): Promise<void> {
       ddiziDet?.episodes?.map((ep) => ep.episode),
       [1, 2],
     );
+
+    // 14. CloseLoad tracks JSON + Pilavyer brace-balanced JSON + turkce-altyazi gunzip CP1254
+    setActivePluginContext({
+      schemaVersion: 1,
+      id: "extractor-unit-test",
+      name: "Extractor Test",
+      version: "1.0.0",
+      entry: "index.ts",
+      capabilities: ["vod"],
+      domains: ["closeload.com", "play.pilavyer.test"],
+    });
+    globalThis.fetch = (async (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("closeload.com/embed")) {
+        return mockHtmlResponse(`
+          <html><body>
+          <script>var cl_src = "https://cdn.closeload.com/v/master.m3u8";</script>
+          <script>
+            var config = {
+              sources: [{ file: cl_src }],
+              tracks: [{"kind":"captions","file":"https://cdn.closeload.com/s/[tr].vtt","label":"Türkçe [TR]"}]
+            };
+          </script></body></html>
+        `);
+      }
+      if (url.includes("play.pilavyer.test/embed")) {
+        return mockHtmlResponse(`<script src="/assets/js/s.php?s=abc123"></script>`);
+      }
+      if (url.includes("play.pilavyer.test/assets/js/s.php")) {
+        return mockHtmlResponse(
+          `window.__PLAYER__ = {"stream":"https://cdn.pilavyer.test/master.m3u8","title":"Test {Brace}; Inside","subs":[{"sid":"tr","label":"Türkçe [TR]","src":"https://cdn.pilavyer.test/sub.vtt","lang":"tr"}]};`,
+        );
+      }
+      throw new Error(`Unexpected mocked extractor URL: ${url}`);
+    }) as typeof fetch;
+
+    const clRes = await extractCloseLoad(
+      "https://closeload.com/embed/abc",
+      "https://www.hdfilmcehennemi.land/",
+      "Test Film Altyazı",
+    );
+    assert.equal(clRes.streams.length, 1);
+    assert.equal(clRes.subtitles.length, 1);
+    assert.equal(clRes.subtitles[0]?.source.kind, "url");
+
+    const pvRes = await extractPilavyer({
+      playerUrl: "https://play.pilavyer.test/embed/abc",
+      referer: "https://www.filmmodu.one/",
+      sourceLabel: "FilmModu",
+    });
+    assert.equal(pvRes.streams.length, 1);
+    assert.equal(pvRes.subtitles.length, 1);
+
+    const subManifest = JSON.parse(
+      nodeFs.readFileSync(
+        nodePath.resolve(import.meta.dirname, "..", "plugins/turkce-altyazi/manifest.json"),
+        "utf8",
+      ),
+    ) as PluginManifest;
+    setActivePluginContext(subManifest);
+    const cp1254Text = "1\n00:00:01,000 --> 00:00:03,000\nGüneşli ağaç çığlık ğüşöçıİ\n";
+    const cp1254Map: Record<string, number> = {
+      "ğ": 0xf0,
+      "Ğ": 0xd0,
+      "ü": 0xfc,
+      "Ü": 0xdc,
+      "ş": 0xfe,
+      "Ş": 0xde,
+      "ö": 0xf6,
+      "Ö": 0xd6,
+      "ç": 0xe7,
+      "Ç": 0xc7,
+      "ı": 0xfd,
+      "İ": 0xdd,
+    };
+    const cp1254Bytes = Buffer.from(
+      Array.from(cp1254Text, (ch) => cp1254Map[ch] ?? ch.charCodeAt(0)),
+    );
+    const gzPayload = gzipSync(cp1254Bytes);
+
+    globalThis.fetch = (async (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith("https://rest.opensubtitles.org/")) {
+        return mockJsonResponse([
+          {
+            IDSubtitleFile: "999",
+            SubFileName: "The.Matrix.1999.TR.srt",
+            SubDownloadLink: "https://dl.opensubtitles.org/tr/999.gz",
+            SubEncoding: "CP1254",
+            SubFormat: "srt",
+            SubLanguageID: "tur",
+          },
+        ]);
+      }
+      if (url.startsWith("https://opensubtitles-v3.strem.io/")) {
+        return mockJsonResponse({ subtitles: [] });
+      }
+      if (url === "https://dl.opensubtitles.org/tr/999.gz") {
+        return new Response(gzPayload, {
+          status: 200,
+          headers: { "content-type": "application/x-gzip" },
+        });
+      }
+      throw new Error(`Unexpected mocked subtitle URL: ${url}`);
+    }) as typeof fetch;
+
+    const { default: subPlugin } = await import("../plugins/turkce-altyazi/index.ts");
+    const subItems = await subPlugin.searchSubtitles?.({
+      mediaType: "movie",
+      title: "The Matrix",
+      externalIds: { imdb: "tt0133093" },
+      preferredLanguages: ["tr"],
+    });
+    assert.equal(subItems?.length, 1);
+    const resolvedSub = await subPlugin.resolveSubtitle?.(subItems![0]!.id);
+    assert.equal(resolvedSub?.source.kind, "inline_content");
+    if (resolvedSub?.source.kind === "inline_content") {
+      assert.ok(resolvedSub.source.content.includes("ğüşöçıİ"));
+    }
   } finally {
     globalThis.fetch = origFetch;
     clearConfigCache();

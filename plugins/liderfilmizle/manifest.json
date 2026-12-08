@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "liderfilmizle",
   "name": "LiderFilm",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "author": "falsisdev",
   "description": "LiderFilm (liderfilmizle.vip) yerli & yabancı film ve dizi arşivi; 1080p HLS ve WebVTT altyazıları.",
   "entry": "index.ts",
@@ -21,12 +21,14 @@
   ],
   "domains": [
     "liderfilmizle.vip",
+    "www.liderfilmizle.vip",
     "play.liderfilm.cc",
     "*.ag2m4.com",
     "*.ag2m4.cfd",
     "*.ag2m5.com",
     "*.ag2m5.cfd",
     "x.ag2m5.cfd",
+    "*.workers.dev",
     "api.themoviedb.org",
     "raw.githubusercontent.com"
   ],

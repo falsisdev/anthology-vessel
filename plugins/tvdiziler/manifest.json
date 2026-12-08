@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "tvdiziler",
   "name": "TvDiziler",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "author": "falsisdev",
   "description": "TvDiziler (tvdiziler.tv) ve YouTube resmi bölüm yedekli yerli TV dizileri arşivi.",
   "entry": "index.ts",

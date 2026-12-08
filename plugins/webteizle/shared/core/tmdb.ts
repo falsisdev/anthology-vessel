@@ -69,6 +69,14 @@ interface TmdbDetailRaw {
     titles?: Array<{ title?: string }>;
     results?: Array<{ title?: string }>;
   };
+  videos?: {
+    results?: Array<{
+      key?: string;
+      site?: string;
+      type?: string;
+      official?: boolean;
+    }>;
+  };
 }
 
 interface TmdbEpisodeListRaw {
@@ -85,12 +93,14 @@ interface TmdbEpisodeListRaw {
 export interface ResolvedTmdbIdentity {
   tmdbId: number;
   imdbId?: string;
+  tvdbId?: number;
   mediaType: "movie" | "series";
   title: string;
   originalTitle: string;
   year?: number;
   poster?: string;
   backdrop?: string;
+  trailerUrl?: string;
   synopsis?: string;
   genres: string[];
   originalLanguage?: string;
@@ -295,12 +305,29 @@ export async function resolveTmdbIdentity(
   const [trRes, enData] = await Promise.all([
     tmdbGet<TmdbDetailRaw>(path, {
       language: "tr-TR",
-      append_to_response: "external_ids,translations,alternative_titles",
+      append_to_response: "external_ids,translations,alternative_titles,videos",
     }),
-    tmdbGet<TmdbDetailRaw>(path, { language: "en-US" }),
+    tmdbGet<TmdbDetailRaw>(path, {
+      language: "en-US",
+      append_to_response: "videos",
+    }),
   ]);
   const trData = trRes ?? enData;
   if (!trData) return null;
+
+  const pickTrailerUrl = (): string | undefined => {
+    const allVideos = [
+      ...(trData.videos?.results ?? []),
+      ...(enData?.videos?.results ?? []),
+    ].filter((v) => v.site === "YouTube" && Boolean(v.key));
+    if (allVideos.length === 0) return undefined;
+    const ranked =
+      allVideos.find((v) => v.type === "Trailer" && v.official) ??
+      allVideos.find((v) => v.type === "Trailer") ??
+      allVideos.find((v) => v.type === "Teaser") ??
+      allVideos[0];
+    return ranked?.key ? `https://www.youtube.com/watch?v=${ranked.key}` : undefined;
+  };
 
   const title = trData.title ?? trData.name ?? enData?.title ?? enData?.name ?? "";
   const originalTitle =
@@ -340,12 +367,14 @@ export async function resolveTmdbIdentity(
   return {
     tmdbId,
     imdbId: trData.imdb_id ?? trData.external_ids?.imdb_id ?? undefined,
+    tvdbId: trData.external_ids?.tvdb_id ?? enData?.external_ids?.tvdb_id ?? undefined,
     mediaType,
     title,
     originalTitle,
     year: extractYear(trData.release_date ?? trData.first_air_date),
     poster: tmdbPoster(trData.poster_path),
     backdrop: tmdbBackdrop(trData.backdrop_path),
+    trailerUrl: pickTrailerUrl(),
     synopsis: trData.overview || enData?.overview || undefined,
     genres: (trData.genres ?? []).map((g) => g.name).filter(Boolean),
     originalLanguage: origLang,
@@ -405,6 +434,7 @@ export async function tmdbBuildMediaDetail(opts: {
   const externalIds: ExternalIds = {
     tmdb: identity.tmdbId,
     imdb: identity.imdbId,
+    tvdb: identity.tvdbId,
   };
 
   if (identity.mediaType === "movie") {
@@ -418,6 +448,7 @@ export async function tmdbBuildMediaDetail(opts: {
       synopsis: identity.synopsis,
       poster: identity.poster,
       backdrop: identity.backdrop,
+      trailerUrl: identity.trailerUrl,
       genres: identity.genres,
       rating: identity.rating,
       externalIds,
@@ -455,17 +486,28 @@ export async function tmdbBuildMediaDetail(opts: {
     }
   }
   episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
+  const isAnimeSeries = Boolean(opts.isAnime || identity.isAnime);
+  if (isAnimeSeries) {
+    let abs = 0;
+    for (const ep of episodes) {
+      abs++;
+      if (!ep.absoluteEpisode) {
+        ep.absoluteEpisode = abs;
+      }
+    }
+  }
 
   return {
     nativeId: opts.nativeId,
     type: "series",
-    isAnime: Boolean(opts.isAnime || identity.isAnime),
+    isAnime: isAnimeSeries,
     title: identity.title,
     originalTitle: identity.originalTitle,
     year: identity.year,
     synopsis: identity.synopsis,
     poster: identity.poster,
     backdrop: identity.backdrop,
+    trailerUrl: identity.trailerUrl,
     genres: identity.genres,
     rating: identity.rating,
     externalIds,

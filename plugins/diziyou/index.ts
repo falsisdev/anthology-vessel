@@ -83,8 +83,9 @@ function parseYouCards(rawHtml: string, base: string): MediaSummary[] {
       if (!title || title.length < 2) continue;
       seen.add(full);
       const poster = img?.attr("data-src") || img?.attr("src");
+      const isEp = full.includes("-sezon-") || full.includes("/bolum/") || /-\d+-bolum/i.test(full);
       out.push({
-        nativeId: `series:${encodeURIComponent(full)}`,
+        nativeId: isEp ? `ep:${encodeURIComponent(full)}` : `series:${encodeURIComponent(full)}`,
         type: "series",
         title,
         poster: poster ? absoluteUrl(base, poster) : undefined,
@@ -198,7 +199,7 @@ async function resolveDiziYouEpisode(
         audioType: "dub",
         language: "tr",
         headers,
-        subtitles,
+        subtitles: hasSub ? subtitles : undefined,
       }),
     );
   }

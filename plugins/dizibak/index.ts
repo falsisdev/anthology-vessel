@@ -395,21 +395,27 @@ export default definePlugin({
       const sTarget = route.season;
       const eTarget = route.episode;
 
-      const sr = await this.search!(identity.title, {}, 1);
-      const best = pickBestCandidate(
-        sr.items.map((x) => ({ title: x.title, nativeId: x.nativeId })),
-        identity.title,
-        identity.originalTitle,
-      );
-      if (!best) return { streams: [] };
+      for (const q of [identity.title, identity.originalTitle].filter(Boolean)) {
+        const sr = await this.search!(q, {}, 1);
+        const best = pickBestCandidate(
+          sr.items.map((x) => ({ title: x.title, nativeId: x.nativeId })),
+          identity.title,
+          identity.originalTitle,
+        );
+        if (!best) continue;
 
-      const detail = await this.getDetails!(best.nativeId);
-      const ep = detail.episodes.find((x) => x.season === sTarget && x.episode === eTarget);
-      if (!ep) return { streams: [] };
+        const detail = await this.getDetails!(best.nativeId);
+        const ep = detail.episodes.find((x) => x.season === sTarget && x.episode === eTarget);
+        if (!ep) continue;
 
-      return finalizeStreams(
-        await resolveDizibakPlayer(decodeURIComponent(ep.streamId.slice(3)), base, playerHost),
-      );
+        const streams = await resolveDizibakPlayer(
+          decodeURIComponent(ep.streamId.slice(3)),
+          base,
+          playerHost,
+        );
+        if (streams.length > 0) return finalizeStreams(streams);
+      }
+      return { streams: [] };
     } catch (err) {
       rethrowIfDomainBlocked(err);
       return { streams: [] };

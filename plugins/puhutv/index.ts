@@ -11,7 +11,7 @@ import type {
 } from "vessel";
 import { resolveBaseUrl } from "./shared/core/config.ts";
 import { buildHeaders, fetchJson, fetchText, rethrowIfDomainBlocked } from "./shared/core/http.ts";
-import { finalizeStreams, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
 import { createStream } from "./shared/core/quality.ts";
 import { decodeHtmlEntities, extractYear, ultraClean } from "./shared/core/text.ts";
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
@@ -237,8 +237,9 @@ export default definePlugin({
     const seasons: SeasonSummary[] = [];
 
     for (let sIdx = 0; sIdx < epBuckets.length; sIdx++) {
-      const sNum = sIdx + 1;
       const bucket = epBuckets[sIdx]!;
+      const seasonNumMatch = /(\d+)/.exec(bucket.name ?? "");
+      const sNum = seasonNumMatch?.[1] ? Number.parseInt(seasonNumMatch[1], 10) : sIdx + 1;
       const rawEps = bucket.episodes ?? [];
       for (let eIdx = 0; eIdx < rawEps.length; eIdx++) {
         const ep = rawEps[eIdx]!;
@@ -285,9 +286,9 @@ export default definePlugin({
         return finalizeStreams(await resolveDygStreams(vid, label, base));
       }
 
-      const parts = streamId.split(":");
-      const typeHint: "movie" | "series" = parts[2] ? "series" : "movie";
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" = route.mediaType === "series" || streamId.split(":").length >= 3 ? "series" : "movie";
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
 
       const catalog = await fetchPuhuCatalog(base, typeHint === "movie" ? "filmler" : "yerli-diziler");
@@ -301,10 +302,15 @@ export default definePlugin({
         return finalizeStreams(await resolveDygStreams(info.meta.video_id, identity.title, base));
       }
 
-      const targetS = Number.parseInt(parts[1] ?? "1", 10) || 1;
-      const targetE = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      const targetS = route.season;
+      const targetE = route.episode;
       const buckets = Array.isArray(info.epData) ? info.epData : info.epData ? [info.epData] : [];
-      const bucket = buckets[targetS - 1] ?? buckets[0];
+      const bucket =
+        buckets.find((b, idx) => {
+          const m = /(\d+)/.exec(b.name ?? "");
+          const sn = m?.[1] ? Number.parseInt(m[1], 10) : idx + 1;
+          return sn === targetS;
+        }) ?? (targetS === 1 ? buckets[0] : undefined);
       const ep = bucket?.episodes?.find((x, i) => (x.meta?.position ?? i + 1) === targetE);
       if (!ep?.video_id) return { streams: [] };
 

@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "filmmodu",
   "name": "FilmModu",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "author": "falsisdev",
-  "description": "FilmModu (filmmodu.one ve filmmodu.live/Pilavyer yedekli) canlı segment doğrulamalı 1080p film akışları.",
+  "description": "FilmModu (filmmodu.one ve filmmodu.live/Pilavyer yedekli) 1080p HLS ve Türkçe altyazılı film akışları.",
   "entry": "index.ts",
   "capabilities": [
     "vod",

@@ -46,29 +46,67 @@ export async function extractPilavyer(opts: {
       /\?s=([a-zA-Z0-9_-]+)/.exec(url);
     if (scriptMatch && scriptMatch[1]) {
       const val = scriptMatch[1];
+      let origin = "";
+      try {
+        origin = new URL(url).origin;
+      } catch {
+        origin = "";
+      }
       targetScriptUrl = val.startsWith("http")
         ? val
-        : val.includes("s.php")
-          ? `${new URL(url).origin}${val.startsWith("/") ? "" : "/"}${val}`
-          : `${new URL(url).origin}/assets/js/s.php?s=${encodeURIComponent(val)}`;
+        : origin
+          ? val.includes("s.php")
+            ? `${origin}${val.startsWith("/") ? "" : "/"}${val}`
+            : `${origin}/assets/js/s.php?s=${encodeURIComponent(val)}`
+          : "";
     }
   }
 
   if (!targetScriptUrl) return { streams: [], subtitles: [] };
 
-  const scriptOrigin = new URL(targetScriptUrl).origin;
+  let scriptOrigin = opts.referer;
+  try {
+    scriptOrigin = new URL(targetScriptUrl).origin;
+  } catch {
+    // Keep caller referer when URL parsing fails.
+  }
   const jsText = await fetchText(targetScriptUrl, {
     timeoutMs: 10_000,
     headers: { Referer: opts.referer },
   });
   if (!jsText) return { streams: [], subtitles: [] };
 
-  const jsonMatch = /window\.__PLAYER__\s*=\s*(\{[\s\S]*?\});/.exec(jsText);
-  if (!jsonMatch || !jsonMatch[1]) return { streams: [], subtitles: [] };
+  const playerPrefix = /window\.__PLAYER__\s*=\s*\{/.exec(jsText);
+  let jsonStr: string | null = null;
+  if (playerPrefix) {
+    const startIdx = playerPrefix.index + playerPrefix[0].length - 1;
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    for (let i = startIdx; i < jsText.length; i++) {
+      const ch = jsText[i]!;
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === "\"") inStr = false;
+      } else {
+        if (ch === "\"") inStr = true;
+        else if (ch === "{") depth++;
+        else if (ch === "}") {
+          depth--;
+          if (depth === 0) {
+            jsonStr = jsText.slice(startIdx, i + 1);
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (!jsonStr) return { streams: [], subtitles: [] };
 
   let payload: PilavyerPayload;
   try {
-    payload = JSON.parse(jsonMatch[1]) as PilavyerPayload;
+    payload = JSON.parse(jsonStr) as PilavyerPayload;
   } catch {
     return { streams: [], subtitles: [] };
   }

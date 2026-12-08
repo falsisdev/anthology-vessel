@@ -6,6 +6,7 @@ export const REPO_RAW_BASE =
 export const REMOTE_CONFIG_URL = `${REPO_RAW_BASE}/config.json`;
 
 const CONFIG_TTL_MS = 10 * 60 * 1000;
+const CONFIG_FAILURE_TTL_MS = 30 * 1000;
 const STORAGE_CONFIG_TTL_MS = 30 * 60 * 1000;
 const STORAGE_CONFIG_KEY = "__anthology_remote_cfg_v1";
 
@@ -75,7 +76,7 @@ export async function loadRemoteConfig(): Promise<Record<string, unknown>> {
     }
 
     cachedConfig = cachedConfig ?? staleStored ?? {};
-    cachedAt = now;
+    cachedAt = now - CONFIG_TTL_MS + CONFIG_FAILURE_TTL_MS;
     return cachedConfig;
   })();
 

@@ -23,7 +23,7 @@ import {
   pickBestCandidate,
   searchTmdbBackedCatalog,
 } from "./shared/core/plugin-helpers.ts";
-import { cleanTitle, slugify } from "./shared/core/text.ts";
+import { cleanTitle, extractYear, slugify } from "./shared/core/text.ts";
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 import { extractByEmbedUrl } from "./shared/extractors/video-hosts.ts";
 
@@ -48,6 +48,7 @@ async function findFilmPage(
   base: string,
   titleTr: string,
   titleEn: string,
+  year?: number,
 ): Promise<{ url: string; body: string } | null> {
   const candidates: string[] = [];
   const slugTr = slugify(titleTr);
@@ -102,9 +103,14 @@ async function findFilmPage(
         (r) => Boolean(r.url && r.title && !r.url.includes("/fragman/")),
       );
       const best = pickBestCandidate(
-        results.map((r) => ({ title: cleanTitle(r.title ?? ""), url: r.url! })),
+        results.map((r) => ({
+          title: cleanTitle(r.title ?? ""),
+          url: r.url!,
+          year: extractYear(r.title ?? ""),
+        })),
         cleanTitle(titleTr),
         cleanTitle(titleEn),
+        year,
       );
       if (best?.url) {
         const pageUrl = best.url.startsWith("http")
@@ -193,7 +199,12 @@ export default definePlugin({
       const identity = await resolveTmdbIdentity(route.id, "movie");
       if (!identity) return { streams: [] };
 
-      const page = await findFilmPage(base, identity.title, identity.originalTitle);
+      const page = await findFilmPage(
+        base,
+        identity.title,
+        identity.originalTitle,
+        identity.year,
+      );
       if (!page) return { streams: [] };
 
       const doc = html.parse(page.body);

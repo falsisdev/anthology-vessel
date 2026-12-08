@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "ddizibox",
   "name": "DDiziBox",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "author": "falsisdev",
-  "description": "DDiziBox (ddizibox.com) yerli/yabancı dizi, film ve anime arşivi; Pilavyer 1080p HLS ve Türkçe altyazılar.",
+  "description": "DDiziBox (ddizibox.org) yerli/yabancı dizi, film ve anime arşivi; Pilavyer 1080p HLS ve Türkçe altyazılar.",
   "entry": "index.ts",
   "capabilities": [
     "vod",
@@ -21,6 +21,8 @@
     "en"
   ],
   "domains": [
+    "ddizibox.org",
+    "www.ddizibox.org",
     "ddizibox.click",
     "www.ddizibox.click",
     "ddizibox.com",
@@ -38,7 +40,7 @@
       "key": "mirrorUrl",
       "label": "Özel Site Adresi",
       "type": "text",
-      "placeholder": "https://ddizibox.com"
+      "placeholder": "https://ddizibox.org"
     }
   ],
   "files": [
@@ -50,5 +52,5 @@
     "shared/core/tmdb.ts",
     "shared/extractors/pilavyer.ts"
   ],
-  "icon": "https://ddizibox.click/apple-touch-icon.png"
+  "icon": "https://www.google.com/s2/favicons?domain=ddizibox.org&sz=128"
 }

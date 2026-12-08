@@ -3,6 +3,7 @@ import nodeCrypto from "node:crypto";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
+import zlib from "node:zlib";
 import type {
   EvalEnvOptions,
   HtmlDocument,
@@ -372,14 +373,12 @@ function queryElements(root: DomNode, css: string): DomNode[] {
 function wrapElement(node: DomNode): HtmlElement {
   return {
     tagName: () => node.tag,
-    text: () => collectText(node).replace(/\s+/g, " ").trim(),
+    text: () => collectText(node),
     ownText: () =>
       node.children
         .filter((c) => c.kind === "text")
         .map((c) => c.text)
-        .join("")
-        .replace(/\s+/g, " ")
-        .trim(),
+        .join(""),
     html: () => node.children.map(serializeOuter).join(""),
     outerHtml: () => serializeOuter(node),
     attr: (name: string) => {
@@ -430,8 +429,7 @@ function isDomainAllowed(urlStr: string, manifest: PluginManifest): boolean {
     if (p === host) return true;
     if (p.startsWith("*.")) {
       const suffix = p.slice(1);
-      const apex = p.slice(2);
-      if (host === apex || host.endsWith(suffix)) return true;
+      if (host.endsWith(suffix)) return true;
     }
   }
   return false;
@@ -670,11 +668,41 @@ function makeVesselApi() {
         if (activeContext.settings.has(key)) {
           return activeContext.settings.get(key) as T;
         }
-        const schemaItem = activeContext.manifest.settingsSchema?.find(
-          (f) => f.key === key,
-        );
-        return (schemaItem?.default as T | undefined) ?? null;
+        return null;
       },
+    },
+    archive: {
+      gunzip: (input: Uint8Array | ArrayBuffer): Uint8Array => {
+        const buf =
+          input instanceof Uint8Array
+            ? Buffer.from(input.buffer, input.byteOffset, input.byteLength)
+            : Buffer.from(new Uint8Array(input));
+        return new Uint8Array(zlib.gunzipSync(buf));
+      },
+      decodeText: (input: Uint8Array | ArrayBuffer, encodingHint?: string): string => {
+        const bytes =
+          input instanceof Uint8Array
+            ? input
+            : new Uint8Array(input);
+        const hint = encodingHint?.trim().toLowerCase();
+        if (hint && hint !== "auto") {
+          try {
+            return new TextDecoder(hint).decode(bytes);
+          } catch {
+            // Fall through to utf-8 / windows-1254 below.
+          }
+        }
+        try {
+          return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        } catch {
+          try {
+            return new TextDecoder("windows-1254").decode(bytes);
+          } catch {
+            return new TextDecoder("latin1").decode(bytes);
+          }
+        }
+      },
+      unzipEntries: () => [],
     },
     unpack: unpackDeanEdwards,
     evalWithEnv: async <T = unknown>(
@@ -768,11 +796,6 @@ export function setActivePluginContext(
   settingsOverrides: Record<string, unknown> = {},
 ): void {
   const settings = new Map<string, unknown>();
-  for (const field of manifest.settingsSchema ?? []) {
-    if (field.default !== undefined) {
-      settings.set(field.key, field.default);
-    }
-  }
   for (const [k, v] of Object.entries(settingsOverrides)) {
     settings.set(k, v);
   }

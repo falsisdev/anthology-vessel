@@ -2,13 +2,14 @@
   "schemaVersion": 1,
   "id": "anthology-plus",
   "name": "Anthology+",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "author": "falsisdev",
-  "description": "TMDB kimliğiyle tam eşleşen birleşik Film, Dizi ve Anime akış motoru (Vixolity, Anthology VOD, Vidlink, HDFilmDelisi, SinemaCX, AnimeciX, SeiCode, SonAnime).",
+  "description": "TMDB ve IMDb kimliğiyle tam eşleşen küresel Film, Dizi ve Anime akış motoru (Vixolity, Vidlink, HDFilmDelisi, SinemaCX, AnimeciX, SonAnime).",
   "entry": "index.ts",
   "capabilities": [
     "vod",
     "search",
+    "stream",
     "subtitles"
   ],
   "contentTypes": [
@@ -92,9 +93,9 @@
     },
     {
       "key": "enableSeicode",
-      "label": "SeiCode (Anime • TMDB Tam Eşleşme)",
+      "label": "SeiCode (Anime • Deneysel / CF Korumalı)",
       "type": "toggle",
-      "default": true,
+      "default": false,
       "description": "Animeler için TMDB ID tam eşleşmesiyle çoklu embed akışları getirir."
     },
     {
@@ -112,6 +113,19 @@
       "placeholder": "https://vidlink.pro"
     }
   ],
+  "uiModules": [
+    {
+      "id": "anthology-plus-discover",
+      "title": "Anthology+ Keşfet",
+      "description": "Öne çıkan Türkçe kaynaklı film, dizi ve animeler",
+      "surface": "home_widget",
+      "defaultCols": 12,
+      "minCols": 6,
+      "maxCols": 12,
+      "defaultHeight": "standard",
+      "refreshIntervalSecs": 1800
+    }
+  ],
   "files": [
     "shared/core/config.ts",
     "shared/core/exact-tmdb-sources.ts",
@@ -119,7 +133,6 @@
     "shared/core/plugin-helpers.ts",
     "shared/core/quality.ts",
     "shared/core/sources/animecix.ts",
-    "shared/core/sources/govod.ts",
     "shared/core/sources/hdfilmdelisi.ts",
     "shared/core/sources/seicode.ts",
     "shared/core/sources/sinemacx.ts",
@@ -127,15 +140,26 @@
     "shared/core/sources/vidlink.ts",
     "shared/core/text.ts",
     "shared/core/tmdb.ts",
+    "shared/extractors/anizmplayer.ts",
     "shared/extractors/bysezo.ts",
     "shared/extractors/closeload.ts",
+    "shared/extractors/dailymotion.ts",
+    "shared/extractors/fastplay.ts",
+    "shared/extractors/hdplayersystem.ts",
+    "shared/extractors/host-utils.ts",
+    "shared/extractors/mailru.ts",
+    "shared/extractors/mp4upload.ts",
     "shared/extractors/okru.ts",
     "shared/extractors/pilavyer.ts",
+    "shared/extractors/rumble.ts",
     "shared/extractors/sibnet.ts",
     "shared/extractors/tauvideo.ts",
     "shared/extractors/video-hosts.ts",
     "shared/extractors/vidmoly.ts",
+    "shared/extractors/vidmoxy.ts",
+    "shared/extractors/vidrame.ts",
     "shared/extractors/vixolity.ts",
+    "shared/extractors/yourupload.ts",
     "shared/extractors/youtube.ts"
   ],
   "icon": "https://raw.githubusercontent.com/falsisdev/anthology-vessel/main/assets/logo_1_transparent.png"

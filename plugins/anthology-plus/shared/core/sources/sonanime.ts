@@ -71,13 +71,17 @@ export async function resolveSonAnimeSlug(opts: {
   const eps = detail?.episodes ?? [];
   if (eps.length === 0) return [];
 
+  const hasSeasonMeta = eps.some((e) => Number(e.anime_season) > 0);
   const targetEp = opts.isMovie
     ? eps[0]
     : eps.find(
         (e) =>
           (Number(e.anime_season) || 1) === opts.season &&
           (Number(e.episode_number) || 1) === opts.episode,
-      ) ?? eps.find((e) => (Number(e.episode_number) || 1) === opts.episode);
+      ) ??
+      (!hasSeasonMeta || opts.season === 1
+        ? eps.find((e) => (Number(e.episode_number) || 1) === opts.episode)
+        : undefined);
 
   return targetEp ? mapSonAnimeEpisodeStreams(targetEp, opts.base) : [];
 }

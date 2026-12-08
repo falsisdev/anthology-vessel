@@ -97,6 +97,7 @@ function buildZipBuffer(entries: ZipEntry[]): Buffer {
 function collectFiles(dir: string, baseDir: string): ZipEntry[] {
   const out: ZipEntry[] = [];
   for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (item.name === ".DS_Store" || item.name.startsWith("._")) continue;
     const full = path.join(dir, item.name);
     if (item.isDirectory()) {
       out.push(...collectFiles(full, baseDir));
@@ -113,6 +114,11 @@ function main(): void {
   const repoPath = path.join(ROOT, "repo.json");
   const repo = JSON.parse(fs.readFileSync(repoPath, "utf8")) as RepoIndex;
   fs.mkdirSync(DIST_DIR, { recursive: true });
+  for (const existing of fs.readdirSync(DIST_DIR)) {
+    if (existing.endsWith(".plugin.vessel")) {
+      fs.rmSync(path.join(DIST_DIR, existing), { force: true });
+    }
+  }
 
   for (const plugin of repo.plugins) {
     const pluginDir = path.join(ROOT, "plugins", plugin.id);

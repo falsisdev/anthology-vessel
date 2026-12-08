@@ -12,12 +12,14 @@ import { resolveBaseUrl } from "./shared/core/config.ts";
 import {
   buildHeaders,
   fetchText,
+  isDomainBlockedError,
   postForm,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
 import {
   extractUniqueFrameUrls,
   finalizeStreams,
+  parseRouteId,
   pickBestCandidate,
 } from "./shared/core/plugin-helpers.ts";
 import { absoluteUrl, decodeHtmlEntities, parseSeasonEpisode } from "./shared/core/text.ts";
@@ -123,17 +125,19 @@ export default definePlugin({
 
   async search(query, _filters, page): Promise<SearchPage> {
     try {
-      if (page > 1 || !query.trim()) return { items: [], hasMore: false };
+      if (!query.trim()) return { items: [], hasMore: false };
       const base = await resolveBaseUrl("urls.anime.animom.base", DEFAULT_BASE, "mirrorUrl");
-      const hits = await searchAniMomNative(query.trim(), base);
-      if (hits && hits.length > 0) return { items: hits, hasMore: false };
+      if (page === 1) {
+        const hits = await searchAniMomNative(query.trim(), base);
+        if (hits && hits.length > 0) return { items: hits, hasMore: false };
+      }
 
       return tmdbSearch({
         idPrefix: "animom",
         query: query.trim(),
         mediaType: "series",
         isAnime: true,
-        page: 1,
+        page,
       });
     } catch (err) {
       rethrowIfDomainBlocked(err);
@@ -219,23 +223,26 @@ export default definePlugin({
         sNum = parsed?.season ?? 1;
         eNum = parsed?.episode ?? 1;
       } else if (streamId.startsWith("anime:")) {
-        const det = await this.getDetails!(streamId);
-        const ep = det.episodes[0];
-        if (ep?.streamId.startsWith("ep:")) {
-          targetUrl = decodeURIComponent(ep.streamId.slice(3));
+        const det = await this.getDetails!(streamId).catch((err) => {
+          rethrowIfDomainBlocked(err);
+          return null;
+        });
+        if (det) {
+          const ep = det.episodes[0];
+          if (ep?.streamId.startsWith("ep:")) {
+            targetUrl = decodeURIComponent(ep.streamId.slice(3));
+          }
+          fallbackTitles = [det.title];
+        } else {
+          const slugTitle = streamId.slice(6).replace(/-/g, " ").trim();
+          if (slugTitle) fallbackTitles = [slugTitle];
         }
-        fallbackTitles = [det.title];
       } else {
-        const parts = streamId.split(":");
-        const idToken =
-          streamId.startsWith("tmdb:") || streamId.startsWith("animom:")
-            ? parts[1] ?? streamId
-            : parts[0] ?? streamId;
-        const offset = streamId.startsWith("tmdb:") || streamId.startsWith("animom:") ? 2 : 1;
-        sNum = Number.parseInt(parts[offset] ?? "1", 10) || 1;
-        eNum = Number.parseInt(parts[offset + 1] ?? "1", 10) || 1;
+        const route = parseRouteId(streamId);
+        sNum = route.season;
+        eNum = route.episode;
 
-        const identity = await resolveTmdbIdentity(idToken, "series");
+        const identity = await resolveTmdbIdentity(route.id, "series");
         if (identity) {
           fallbackTitles = collectAnimeSearchTitles(identity);
           for (const q of fallbackTitles.slice(0, 2)) {
@@ -256,6 +263,7 @@ export default definePlugin({
       }
 
       const out: StreamCandidate[] = [];
+      let blockedErr: unknown = null;
       if (targetUrl) {
         const epHtml = await fetchText(targetUrl, {
           timeoutMs: 3_500,
@@ -264,7 +272,7 @@ export default definePlugin({
         if (epHtml) {
           const frameUrls = extractUniqueFrameUrls(epHtml, base).slice(0, 5);
           if (frameUrls.length > 0) {
-            const resolved = await Promise.all(
+            const resolved = await Promise.allSettled(
               frameUrls.map((frameUrl) =>
                 extractByEmbedUrl(frameUrl, {
                   sourceLabel: "AniMOM",
@@ -274,13 +282,22 @@ export default definePlugin({
                 }),
               ),
             );
-            out.push(...resolved.flat());
+            for (const res of resolved) {
+              if (res.status === "fulfilled") {
+                out.push(...res.value);
+              } else if (isDomainBlockedError(res.reason)) {
+                blockedErr = blockedErr ?? res.reason;
+              }
+            }
           }
         }
       }
 
       if (out.length === 0 && fallbackTitles.length > 0) {
         out.push(...(await resolveDiziWatchAnimeFallback(fallbackTitles, sNum, eNum, "AniMOM")));
+      }
+      if (out.length === 0 && blockedErr) {
+        throw blockedErr;
       }
       return finalizeStreams(out);
     } catch (err) {

@@ -15,7 +15,7 @@ import {
 } from "./shared/core/sources/seicode.ts";
 import type { SeicodeAnimeItem } from "./shared/core/sources/seicode.ts";
 import { buildHeaders, fetchJson, rethrowIfDomainBlocked } from "./shared/core/http.ts";
-import { finalizeStreams } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId } from "./shared/core/plugin-helpers.ts";
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 
 const DEFAULT_BASE = "https://seicode.net";
@@ -140,10 +140,10 @@ export default definePlugin({
         );
       }
 
-      const parts = streamId.split(":");
-      const idToken = parts[0] ?? streamId;
-      const sNum = Number.parseInt(parts[1] ?? "1", 10) || 1;
-      const eNum = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      const route = parseRouteId(streamId);
+      const idToken = route.id;
+      const sNum = route.season;
+      const eNum = route.episode;
 
       if (SEICODE_TMDB_MAP[idToken]) {
         return finalizeStreams(

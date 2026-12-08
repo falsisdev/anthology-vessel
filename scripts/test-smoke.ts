@@ -39,11 +39,26 @@ const SEARCH_QUERIES: Record<string, string> = {
   trdiziizle: "Kızılcık",
   tvdiziler: "Kızılcık",
   ddizi: "Kızılcık Şerbeti",
+  ddizibox: "Yargı",
   diziyou: "Breaking Bad",
-  diziboxizle: "Kim's Convenience",
-  dizibak: "Piano",
+  diziboxizle: "Breaking Bad",
+  dizimom: "Breaking Bad",
+  dizipod: "Breaking Bad",
+  diziwatch: "One Piece",
+  dizibak: "Breaking Bad",
+  yabancidizi: "Dexter",
   puhutv: "Şahsiyet",
   "anthology-diziler": "Yargı",
+  filmmodu: "Inception",
+  hdfilmcehennemi: "Oppenheimer",
+  hdfilmdelisi: "The Matrix",
+  hdfilmizle: "Inception",
+  kultfilmler: "Inception",
+  liderfilmizle: "Inception",
+  setfilmizle: "Inception",
+  sinemacx: "Inception",
+  webteizle: "Inception",
+  "turkce-altyazi": "The Matrix",
 };
 
 async function testOnePlugin(id: string): Promise<SmokeOutcome> {
@@ -71,7 +86,7 @@ async function testOnePlugin(id: string): Promise<SmokeOutcome> {
     default?: VesselPlugin;
   };
   const plugin = mod.default;
-  if (!plugin || typeof plugin.getStreams !== "function") {
+  if (!plugin || (typeof plugin.getStreams !== "function" && typeof plugin.searchSubtitles !== "function")) {
     return {
       id,
       homeSections: 0,
@@ -84,6 +99,42 @@ async function testOnePlugin(id: string): Promise<SmokeOutcome> {
   }
 
   try {
+    if (manifest.uiModules?.length && plugin.renderModule) {
+      for (const modDef of manifest.uiModules) {
+        const doc = await plugin.renderModule(modDef.id, { surface: modDef.surface });
+        if (!doc || !doc.root) {
+          throw new Error(`Invalid UI DSL output for uiModule '${modDef.id}'`);
+        }
+      }
+    }
+
+    if (manifest.capabilities.includes("subtitles") && plugin.searchSubtitles) {
+      const subs = await plugin.searchSubtitles({
+        mediaType: "movie",
+        title: SEARCH_QUERIES[id] ?? "The Matrix",
+        externalIds: { imdb: "tt0133093", tmdb: 603 },
+        year: 1999,
+        preferredLanguages: ["tr"],
+      });
+      let resolvedOk = false;
+      if (subs[0] && plugin.resolveSubtitle) {
+        const resSub = await plugin.resolveSubtitle(subs[0].id);
+        resolvedOk =
+          resSub.source.kind === "inline_content"
+            ? resSub.source.content.length > 0
+            : resSub.source.url.startsWith("http");
+      }
+      return {
+        id,
+        homeSections: 0,
+        homeItems: 0,
+        searchItems: subs.length,
+        detailsTitle: subs[0]?.label,
+        streamsCount: resolvedOk ? 1 : 0,
+        status: subs.length > 0 && resolvedOk ? "PASS" : subs.length > 0 ? "EMPTY" : "UPSTREAM_BLOCKED",
+      };
+    }
+
     const feed = plugin.getHomeFeed ? await plugin.getHomeFeed(null) : { sections: [] };
     const homeSections = feed.sections.length;
     const homeItems = feed.sections.reduce((acc, s) => acc + s.items.length, 0);
@@ -118,7 +169,7 @@ async function testOnePlugin(id: string): Promise<SmokeOutcome> {
         );
         firstEp = seasonEps[0];
       }
-      if (firstEp) {
+      if (firstEp && plugin.getStreams) {
         const res = await plugin.getStreams(firstEp.streamId);
         streamsCount = res.streams.length;
       }

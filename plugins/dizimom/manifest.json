@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "dizimom",
   "name": "DiziMom",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "author": "falsisdev",
-  "description": "DiziMom (ddizimom.net) ve Pilavyer Player üzerinden yabancı dizi ve film 1080p HLS akışları.",
+  "description": "DiziMom (ddizimom.biz) ve Pilavyer Player üzerinden yabancı dizi ve film 1080p HLS akışları.",
   "entry": "index.ts",
   "capabilities": [
     "vod",
@@ -25,12 +25,24 @@
     "ddizimom.icu",
     "www.ddizimom.icu",
     "ddizimom.net",
+    "www.ddizimom.net",
     "pilavyerplay.top",
     "play2.pilavyerplay.top",
     "*.pilavyerplay.top",
     "pilavyer1.top",
     "pilavyer4.top",
     "hdplayersystem.com",
+    "vidmoly.biz",
+    "*.vidmoly.biz",
+    "vidmoly.to",
+    "*.vidmoly.to",
+    "ok.ru",
+    "odnoklassniki.ru",
+    "video.sibnet.ru",
+    "closeload.com",
+    "*.closeload.com",
+    "fastplay.mom",
+    "*.fastplay.mom",
     "api.themoviedb.org",
     "raw.githubusercontent.com"
   ],
@@ -39,7 +51,7 @@
       "key": "mirrorUrl",
       "label": "Özel Site Adresi",
       "type": "text",
-      "placeholder": "https://ddizimom.icu"
+      "placeholder": "https://ddizimom.biz"
     }
   ],
   "files": [
@@ -49,15 +61,26 @@
     "shared/core/quality.ts",
     "shared/core/text.ts",
     "shared/core/tmdb.ts",
+    "shared/extractors/anizmplayer.ts",
     "shared/extractors/bysezo.ts",
     "shared/extractors/closeload.ts",
+    "shared/extractors/dailymotion.ts",
+    "shared/extractors/fastplay.ts",
+    "shared/extractors/hdplayersystem.ts",
+    "shared/extractors/host-utils.ts",
+    "shared/extractors/mailru.ts",
+    "shared/extractors/mp4upload.ts",
     "shared/extractors/okru.ts",
     "shared/extractors/pilavyer.ts",
+    "shared/extractors/rumble.ts",
     "shared/extractors/sibnet.ts",
     "shared/extractors/tauvideo.ts",
     "shared/extractors/video-hosts.ts",
     "shared/extractors/vidmoly.ts",
+    "shared/extractors/vidmoxy.ts",
+    "shared/extractors/vidrame.ts",
+    "shared/extractors/yourupload.ts",
     "shared/extractors/youtube.ts"
   ],
-  "icon": "https://www.google.com/s2/favicons?domain=ddizimom.icu&sz=128"
+  "icon": "https://www.google.com/s2/favicons?domain=ddizimom.biz&sz=128"
 }

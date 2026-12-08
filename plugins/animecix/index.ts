@@ -15,7 +15,7 @@ import {
 } from "./shared/core/sources/animecix.ts";
 import type { AnimecixTitleItem } from "./shared/core/sources/animecix.ts";
 import { fetchJson, rethrowIfDomainBlocked } from "./shared/core/http.ts";
-import { finalizeStreams } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId } from "./shared/core/plugin-helpers.ts";
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 
 const DEFAULT_BASE = "https://animecix.tv";
@@ -172,12 +172,18 @@ export default definePlugin({
         return finalizeStreams(await resolveAnimecixBestVideo(base, titleId, s, e));
       }
 
-      const parts = streamId.split(":");
-      const typeHint: "movie" | "series" = parts[2] ? "series" : "movie";
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" =
+        route.mediaType === "movie" &&
+        !streamId.includes(":series:") &&
+        !streamId.includes("series::") &&
+        streamId.split(":").length < 3
+          ? "movie"
+          : "series";
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
-      const sTarget = Number.parseInt(parts[1] ?? "1", 10) || 1;
-      const eTarget = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      const sTarget = route.season;
+      const eTarget = route.episode;
 
       return finalizeStreams(
         await resolveAnimecixByIdentity({

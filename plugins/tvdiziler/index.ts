@@ -17,6 +17,7 @@ import {
 import {
   dedupeMediaSummaries,
   finalizeStreams,
+  parseRouteId,
   pickBestCandidate,
 } from "./shared/core/plugin-helpers.ts";
 import { createStream, inferStreamKind } from "./shared/core/quality.ts";
@@ -25,7 +26,11 @@ import {
   decodeHtmlEntities,
   parseSeasonEpisode,
 } from "./shared/core/text.ts";
-import { resolveTmdbIdentity, tmdbDiscoverFeed } from "./shared/core/tmdb.ts";
+import {
+  resolveTmdbIdentity,
+  tmdbDiscoverFeed,
+  tmdbGetSeasonEpisodes,
+} from "./shared/core/tmdb.ts";
 import {
   resolveYouTubeInnertube,
   searchOfficialYouTubeEpisode,
@@ -191,23 +196,34 @@ export default definePlugin({
     if (nativeId.startsWith("tvdiziler:series:")) {
       const identity = await resolveTmdbIdentity(nativeId.split(":")[2] ?? nativeId, "series");
       if (identity) {
-        const epNum = identity.seasons[0]?.episodeCount ?? 10;
-        const episodes: Episode[] = [];
-        for (let e = 1; e <= Math.min(epNum, 50); e++) {
-          episodes.push({
-            streamId: `yt:${encodeURIComponent(identity.title)}:1:${e}`,
-            season: 1,
-            episode: e,
-            title: `${e}. Bölüm`,
-          });
-        }
+        const validSeasons = identity.seasons.filter((s) => s.season > 0).slice(0, 12);
+        const seasonNums = validSeasons.length > 0 ? validSeasons.map((s) => s.season) : [1];
+        const seasonEpLists = await Promise.all(
+          seasonNums.map((sNum) =>
+            tmdbGetSeasonEpisodes(
+              identity.tmdbId,
+              sNum,
+              (s, ep) => `yt:${encodeURIComponent(identity.title)}:${s}:${ep}:${identity.tmdbId}`,
+            ),
+          ),
+        );
+        const episodes = seasonEpLists.flat();
         return {
           nativeId,
           type: "series",
           title: identity.title,
+          originalTitle: identity.originalTitle,
+          year: identity.year,
           poster: identity.poster,
           backdrop: identity.backdrop,
           synopsis: identity.synopsis,
+          genres: identity.genres,
+          rating: identity.rating,
+          externalIds: {
+            tmdb: identity.tmdbId,
+            imdb: identity.imdbId,
+          },
+          seasons: identity.seasons,
           episodes,
         };
       }
@@ -246,7 +262,7 @@ export default definePlugin({
       if (seen.has(full)) continue;
       seen.add(full);
       const txt = a.text().trim();
-      const parsed = parseSeasonEpisode(txt || full, 1);
+      const parsed = parseSeasonEpisode(full, 1) ?? parseSeasonEpisode(txt, 1);
       const s = parsed?.season ?? 1;
       const e = parsed?.episode ?? episodes.length + 1;
       episodes.push({
@@ -282,9 +298,16 @@ export default definePlugin({
     try {
       const base = await resolveBaseUrl("urls.series.tvdiziler.base", DEFAULT_BASE, "mirrorUrl");
       if (streamId.startsWith("yt:")) {
-        const [, encodedTitle, , epStr] = streamId.split(":");
-        const title = decodeURIComponent(encodedTitle ?? "");
-        const epNum = Number.parseInt(epStr ?? "1", 10) || 1;
+        const parts = streamId.split(":");
+        const title = decodeURIComponent(parts[1] ?? "");
+        const epNum = Number.parseInt(parts[3] ?? "1", 10) || 1;
+        const tmdbId = parts[4];
+        if (tmdbId) {
+          const identity = await resolveTmdbIdentity(tmdbId, "series");
+          if (identity && identity.originalLanguage && identity.originalLanguage !== "tr") {
+            return { streams: [] };
+          }
+        }
         return finalizeStreams(await searchOfficialYouTubeEpisode(title, epNum, "TvDiziler"));
       }
       if (streamId.startsWith("ep:")) {
@@ -312,10 +335,11 @@ export default definePlugin({
         return { streams: [] };
       }
 
-      const parts = streamId.split(":");
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, "series");
+      const route = parseRouteId(streamId);
+      const identity = await resolveTmdbIdentity(route.id, "series");
       if (!identity) return { streams: [] };
-      const eTarget = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      const sTarget = route.season;
+      const eTarget = route.episode;
 
       const sr = await this.search!(identity.title, {}, 1);
       const best = pickBestCandidate(
@@ -325,13 +349,18 @@ export default definePlugin({
       );
       if (best) {
         const detail = await this.getDetails!(best.nativeId);
-        const ep = detail.episodes.find((x) => x.episode === eTarget);
+        const ep =
+          detail.episodes.find((x) => x.season === sTarget && x.episode === eTarget) ??
+          (sTarget === 1 ? detail.episodes.find((x) => x.episode === eTarget) : undefined);
         if (ep?.streamId.startsWith("ep:")) {
           const streams = await resolveTvDizilerEpisode(decodeURIComponent(ep.streamId.slice(3)), base);
           if (streams.length > 0) return finalizeStreams(streams);
         }
       }
 
+      if (identity.originalLanguage && identity.originalLanguage !== "tr") {
+        return { streams: [] };
+      }
       return finalizeStreams(
         await searchOfficialYouTubeEpisode(identity.title, eTarget, "TvDiziler"),
       );

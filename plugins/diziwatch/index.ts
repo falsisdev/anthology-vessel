@@ -18,6 +18,7 @@ import {
 import {
   dedupeMediaSummaries,
   finalizeStreams,
+  parseRouteId,
   pickBestCandidate,
 } from "./shared/core/plugin-helpers.ts";
 import {
@@ -61,7 +62,7 @@ function parseWatchCards(rawHtml: string, base: string): MediaSummary[] {
     const isAnime = full.includes("/anime/");
     const poster = img?.attr("data-src") || img?.attr("src");
     out.push({
-      nativeId: `series:${slug}`,
+      nativeId: `${isAnime ? "anime" : "series"}:${slug}`,
       type: "series",
       isAnime,
       title,
@@ -180,11 +181,19 @@ export default definePlugin({
 
   async getDetails(nativeId): Promise<MediaDetail> {
     const base = await resolveBaseUrl("urls.series.diziwatch.base", DEFAULT_BASE, "mirrorUrl");
-    const slug = nativeId.replace(/^series:/, "");
-    const rawHtml = await fetchText(`${base}/dizi/${slug}`, {
-      timeoutMs: 10_000,
-      headers: buildHeaders(`${base}/`),
-    });
+    const isAnimeHint = nativeId.startsWith("anime:");
+    const slug = nativeId.replace(/^(?:series|anime):/, "");
+    const primaryUrl = isAnimeHint ? `${base}/anime/${slug}` : `${base}/dizi/${slug}`;
+    const fallbackUrl = isAnimeHint ? `${base}/dizi/${slug}` : `${base}/anime/${slug}`;
+    const rawHtml =
+      (await fetchText(primaryUrl, {
+        timeoutMs: 10_000,
+        headers: buildHeaders(`${base}/`),
+      })) ??
+      (await fetchText(fallbackUrl, {
+        timeoutMs: 10_000,
+        headers: buildHeaders(`${base}/`),
+      }));
     if (!rawHtml) throw new Error(`DiziWatch içeriği açılamadı: ${slug}`);
 
     const doc = html.parse(rawHtml);
@@ -233,17 +242,20 @@ export default definePlugin({
         return finalizeStreams(await resolveWatchEpisode(slug, s, e, base));
       }
 
-      const parts = streamId.split(":");
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, "series");
+      const route = parseRouteId(streamId);
+      const identity = await resolveTmdbIdentity(route.id, "series");
       if (!identity) return { streams: [] };
-      const sTarget = Number.parseInt(parts[1] ?? "1", 10) || 1;
-      const eTarget = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      const sTarget = route.season;
+      const eTarget = route.episode;
 
       for (const q of [identity.title, identity.originalTitle].filter(Boolean)) {
         const sr = await this.search!(q, {}, 1);
         if (sr.items.length === 0) continue;
         const best = pickBestCandidate(
-          sr.items.map((x) => ({ title: x.title, slug: x.nativeId.replace(/^series:/, "") })),
+          sr.items.map((x) => ({
+            title: x.title,
+            slug: x.nativeId.replace(/^(?:series|anime):/, ""),
+          })),
           identity.title,
           identity.originalTitle,
         );

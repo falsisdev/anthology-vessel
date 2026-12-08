@@ -16,7 +16,7 @@ import {
   fetchText,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
-import { pickBestCandidate } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
 import { createStream, sortStreamsByQuality } from "./shared/core/quality.ts";
 import {
   absoluteUrl,
@@ -58,7 +58,12 @@ function parseCatalogCards(
   for (const card of doc.select(selector)) {
     const href = card.attr("href");
     if (!href) continue;
-    const cleanPath = href.replace(/^\//, "");
+    let cleanPath = "";
+    try {
+      cleanPath = new URL(href, base).pathname.replace(/^\/+|\/+$/g, "");
+    } catch {
+      cleanPath = href.replace(/^\//, "");
+    }
     if (!cleanPath || cleanPath.startsWith("kesfet") || cleanPath === "diziler") continue;
 
     const slug =
@@ -147,8 +152,34 @@ async function resolveLiderSource(
     headers: buildHeaders(pageUrl),
   });
   if (!pHtml) return [];
+
+  const extractInlinePlayerJs = (
+    rawPlayerHtml: string,
+    playerOriginUrl: string,
+  ): StreamCandidate[] => {
+    const m3u8Match =
+      /(?:file\s*:\s*|["'])(https?:\/\/[^"'\s\\]+(?:\.m3u8|workers\.dev)[^"'\s\\]*)/i.exec(
+        rawPlayerHtml,
+      );
+    if (!m3u8Match?.[1]) return [];
+    const origin = new URL(playerOriginUrl).origin;
+    const rawUrl = m3u8Match[1].replace(/\\\//g, "/");
+    const playUrl = rawUrl.includes("#") ? rawUrl : `${rawUrl}#.m3u8`;
+    return [
+      createStream({
+        url: playUrl,
+        kind: "hls",
+        quality: "1080p",
+        label: "LiderFilm • Embed 1080p HLS",
+        headers: { Referer: `${origin}/`, Origin: origin },
+      }),
+    ];
+  };
+
   const innerUrlRaw = html.parse(pHtml).selectOne("iframe[src]")?.attr("src");
-  if (!innerUrlRaw) return [];
+  if (!innerUrlRaw) {
+    return extractInlinePlayerJs(pHtml, fullSourceUrl);
+  }
   const innerUrl = absoluteUrl(fullSourceUrl, innerUrlRaw);
   const innerHtml = await fetchText(innerUrl, {
     timeoutMs: 12_000,
@@ -157,14 +188,36 @@ async function resolveLiderSource(
   if (!innerHtml) return [];
 
   const dlMatch = /fetch\(['"](\/dl\?[^'"]+)['"]\)/.exec(innerHtml);
-  if (!dlMatch?.[1]) return [];
+  if (!dlMatch?.[1]) {
+    return extractInlinePlayerJs(innerHtml, innerUrl);
+  }
   const dlUrl = absoluteUrl(innerUrl, dlMatch[1]);
   const innerOrigin = new URL(innerUrl).origin;
   const dlData = await fetchJson<{ url?: string }>(dlUrl, {
     timeoutMs: 12_000,
     headers: { Referer: innerUrl, Origin: innerOrigin },
   });
-  if (!dlData?.url) return [];
+  if (!dlData?.url) return extractInlinePlayerJs(innerHtml, innerUrl);
+
+  const subs: SubtitleTrack[] = [];
+  const pjsSubMatch = /["']?subtitle["']?\s*:\s*["']([^"']+)["']/i.exec(innerHtml);
+  if (pjsSubMatch?.[1]) {
+    for (const part of pjsSubMatch[1].split(",")) {
+      const sm = /^\[([^\]]+)\](.+)$/.exec(part.trim());
+      if (!sm?.[1] || !sm[2]) continue;
+      const label = sm[1].trim();
+      const subUrl = absoluteUrl(innerOrigin, sm[2].trim());
+      const lang = /ing|eng/i.test(label) ? "en" : "tr";
+      subs.push({
+        id: `${lang}_${subs.length}`,
+        source: { kind: "url", url: subUrl, headers: { Referer: innerUrl } },
+        lang,
+        label,
+        format: "vtt",
+        isDefault: lang === "tr",
+      });
+    }
+  }
 
   const playUrl = dlData.url.includes("#") ? dlData.url : `${dlData.url}#.m3u8`;
   return [
@@ -174,6 +227,7 @@ async function resolveLiderSource(
       quality: "1080p",
       label: "LiderFilm • Embed 1080p HLS",
       headers: { Referer: `${innerOrigin}/` },
+      subtitles: subs.length > 0 ? subs : undefined,
     }),
   ];
 }
@@ -353,20 +407,19 @@ export default definePlugin({
       );
       const parts = streamId.split(":");
       if (parts[0] === "movie" && parts[1]) {
-        return { streams: sortStreamsByQuality(await extractPageStreams(`${base}/${parts[1]}`)) };
+        return finalizeStreams(await extractPageStreams(`${base}/${parts[1]}`));
       }
       if (parts[0] === "series" && parts[1]) {
         const s = parts[2] ?? "1";
         const e = parts[3] ?? "1";
-        return {
-          streams: sortStreamsByQuality(
-            await extractPageStreams(`${base}/dizi/${parts[1]}/sezon-${s}/bolum-${e}`),
-          ),
-        };
+        return finalizeStreams(
+          await extractPageStreams(`${base}/dizi/${parts[1]}/sezon-${s}/bolum-${e}`),
+        );
       }
 
-      const typeHint = parts[3] ? "series" : "movie";
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" = route.mediaType === "series" ? "series" : "movie";
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
 
       const queries = [identity.title, identity.originalTitle].filter(Boolean);
@@ -394,9 +447,9 @@ export default definePlugin({
         if (best) {
           const targetUrl =
             best.type === "series"
-              ? `${base}/dizi/${best.slug}/sezon-${parts[1] ?? "1"}/bolum-${parts[2] ?? "1"}`
+              ? `${base}/dizi/${best.slug}/sezon-${route.season}/bolum-${route.episode}`
               : `${base}/${best.slug}`;
-          return { streams: sortStreamsByQuality(await extractPageStreams(targetUrl)) };
+          return finalizeStreams(await extractPageStreams(targetUrl));
         }
       }
       return { streams: [] };

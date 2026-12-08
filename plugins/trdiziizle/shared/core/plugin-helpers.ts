@@ -1,12 +1,8 @@
 import { html } from "vessel";
 import type {
-  Episode,
-  HomeFeed,
-  HomeSection,
   MediaDetail,
   MediaSummary,
   MediaType,
-  SearchPage,
   StreamCandidate,
   StreamResult,
 } from "vessel";
@@ -16,7 +12,6 @@ import { absoluteUrl, titleSimilarity, ultraClean } from "./text.ts";
 import {
   tmdbBuildMediaDetail,
   tmdbDiscoverFeed,
-  tmdbGetSeasonEpisodes,
   tmdbSearch,
 } from "./tmdb.ts";
 
@@ -35,29 +30,72 @@ export interface ParsedRouteId {
 }
 
 export function parseRouteId(rawId: string): ParsedRouteId {
-  const parts = rawId.split(":");
-  if (parts.length >= 3 && (parts[1] === "movie" || parts[1] === "series" || parts[1] === "live")) {
+  const trimmed = rawId.trim();
+  const doubleColonIdx = trimmed.indexOf("::");
+  if (doubleColonIdx > 0) {
+    const rawType = trimmed.slice(0, doubleColonIdx).toLowerCase();
+    const rest = trimmed.slice(doubleColonIdx + 2);
+    const restParts = rest.split(":");
+    const id = restParts[0]?.trim() || trimmed;
+    const mediaType: MediaType =
+      rawType === "series" || rawType === "tv" || rawType === "anime"
+        ? "series"
+        : rawType === "live"
+          ? "live"
+          : "movie";
     return {
-      isTmdb: true,
-      mediaType: parts[1],
-      id: parts[2] ?? rawId,
+      isTmdb: /^(?:tt\d+|\d+)$/.test(id),
+      mediaType,
+      id,
+      season: Number.parseInt(restParts[1] ?? "1", 10) || 1,
+      episode: Number.parseInt(restParts[2] ?? "1", 10) || 1,
+    };
+  }
+
+  const parts = trimmed.split(":");
+  if (
+    parts.length >= 3 &&
+    (parts[1] === "movie" ||
+      parts[1] === "series" ||
+      parts[1] === "anime" ||
+      parts[1] === "tv" ||
+      parts[1] === "live")
+  ) {
+    const mediaType: MediaType =
+      parts[1] === "anime" || parts[1] === "tv" ? "series" : parts[1];
+    const id = parts[2]?.trim() || trimmed;
+    return {
+      isTmdb: /^(?:tt\d+|\d+)$/.test(id),
+      mediaType,
+      id,
       season: Number.parseInt(parts[3] ?? "1", 10) || 1,
       episode: Number.parseInt(parts[4] ?? "1", 10) || 1,
     };
   }
-  if (parts.length === 3 && /^\d+$/.test(parts[1] ?? "") && /^\d+$/.test(parts[2] ?? "")) {
+  if (parts.length === 4 && parts[0] === "tmdb" && /^\d+$/.test(parts[2] ?? "") && /^\d+$/.test(parts[3] ?? "")) {
+    const id = parts[1]?.trim() || trimmed;
     return {
-      isTmdb: true,
+      isTmdb: /^(?:tt\d+|\d+)$/.test(id),
       mediaType: "series",
-      id: parts[0] ?? rawId,
+      id,
+      season: Number.parseInt(parts[2]!, 10) || 1,
+      episode: Number.parseInt(parts[3]!, 10) || 1,
+    };
+  }
+  if (parts.length === 3 && /^\d+$/.test(parts[1] ?? "") && /^\d+$/.test(parts[2] ?? "")) {
+    const id = parts[0]?.trim() || trimmed;
+    return {
+      isTmdb: /^(?:tt\d+|\d+)$/.test(id),
+      mediaType: "series",
+      id,
       season: Number.parseInt(parts[1]!, 10) || 1,
       episode: Number.parseInt(parts[2]!, 10) || 1,
     };
   }
   return {
-    isTmdb: /^(?:tt\d+|\d+)$/.test(rawId.trim()),
+    isTmdb: /^(?:tt\d+|\d+)$/.test(trimmed),
     mediaType: "movie",
-    id: rawId.trim(),
+    id: trimmed,
     season: 1,
     episode: 1,
   };
@@ -121,7 +159,7 @@ export function pickBestCandidate<T extends MatchableCandidate>(
     }
   }
 
-  return bestScore >= 25 ? best : candidates[0] ?? null;
+  return bestScore >= 25 ? best : null;
 }
 
 export function dedupeMediaSummaries(items: readonly MediaSummary[]): MediaSummary[] {
@@ -133,33 +171,6 @@ export function dedupeMediaSummaries(items: readonly MediaSummary[]): MediaSumma
     out.push(item);
   }
   return out;
-}
-
-export function encodeSiteNativeId(
-  mediaType: MediaType,
-  urlOrSlug: string,
-): string {
-  return `${mediaType}:${encodeURIComponent(urlOrSlug)}`;
-}
-
-export function decodeSiteNativeId(
-  nativeId: string,
-  defaultType: MediaType = "movie",
-): { mediaType: MediaType; target: string } {
-  const match = /^(movie|series|live):(.*)$/.exec(nativeId);
-  if (match && match[1] && match[2] !== undefined) {
-    let target = match[2];
-    try {
-      target = decodeURIComponent(match[2]);
-    } catch {
-      target = match[2];
-    }
-    return {
-      mediaType: match[1] as MediaType,
-      target,
-    };
-  }
-  return { mediaType: defaultType, target: nativeId };
 }
 
 export function extractUniqueFrameUrls(
@@ -178,11 +189,18 @@ export function extractUniqueFrameUrls(
     }
     const resolved = absoluteUrl(baseUrl, trimmed);
     if (!resolved || seen.has(resolved)) return;
+    if (/\.(?:jpe?g|png|webp|gif|svg|avif|ico)(?:[?#].*)?$/i.test(resolved)) {
+      return;
+    }
     seen.add(resolved);
     found.push(resolved);
   };
 
   for (const el of doc.select("iframe, [data-frame], [data-src], [data-embed], [data-vsrc]")) {
+    const tag = (el.tagName() || "").toLowerCase();
+    if (tag === "img" || tag === "picture" || tag === "source" || tag === "link") {
+      continue;
+    }
     pushUrl(el.attr("data-vsrc"));
     pushUrl(el.attr("data-frame"));
     pushUrl(el.attr("data-embed"));
@@ -266,108 +284,4 @@ export async function searchTmdbBackedCatalog(opts: {
     isAnime: opts.isAnime,
     page: opts.page,
   });
-}
-
-export function buildTmdbPluginScaffold(opts: {
-  idPrefix: string;
-  mediaTypes: Array<"movie" | "series">;
-  isAnime?: boolean;
-  originCountry?: string;
-  withGenres?: string;
-  movieSectionTitle?: string;
-  seriesSectionTitle?: string;
-}): {
-  getHomeFeed: (cursor?: string | null) => Promise<HomeFeed>;
-  search: (query: string, filters: Record<string, string>, page: number) => Promise<SearchPage>;
-  getDetails: (nativeId: string) => Promise<MediaDetail>;
-  getSeasonEpisodes: (nativeId: string, seasonId: string) => Promise<Episode[]>;
-} {
-  const hasMovie = opts.mediaTypes.includes("movie");
-  const hasSeries = opts.mediaTypes.includes("series");
-
-  return {
-    async getHomeFeed(): Promise<HomeFeed> {
-      try {
-        const sections: HomeSection[] = [];
-        const [movies, series] = await Promise.all([
-          hasMovie
-            ? tmdbDiscoverFeed({
-                idPrefix: opts.idPrefix,
-                mediaType: "movie",
-                isAnime: opts.isAnime,
-                originCountry: opts.originCountry,
-                withGenres: opts.withGenres,
-              })
-            : Promise.resolve([]),
-          hasSeries
-            ? tmdbDiscoverFeed({
-                idPrefix: opts.idPrefix,
-                mediaType: "series",
-                isAnime: opts.isAnime,
-                originCountry: opts.originCountry,
-                withGenres: opts.withGenres,
-              })
-            : Promise.resolve([]),
-        ]);
-        if (movies.length > 0) {
-          sections.push({
-            id: "popular-movies",
-            title: opts.movieSectionTitle ?? "Popüler Filmler",
-            layout: "poster",
-            items: movies,
-          });
-        }
-        if (series.length > 0) {
-          sections.push({
-            id: "popular-series",
-            title: opts.seriesSectionTitle ?? "Popüler Diziler",
-            layout: "poster",
-            items: series,
-          });
-        }
-        return { sections };
-      } catch (err) {
-        rethrowIfDomainBlocked(err);
-        return { sections: [] };
-      }
-    },
-
-    async search(query, _filters, page): Promise<SearchPage> {
-      try {
-        const searchType =
-          hasMovie && hasSeries ? "all" : hasSeries ? "series" : "movie";
-        return await tmdbSearch({
-          idPrefix: opts.idPrefix,
-          query,
-          mediaType: searchType,
-          isAnime: opts.isAnime,
-          page,
-        });
-      } catch (err) {
-        rethrowIfDomainBlocked(err);
-        return { items: [], hasMore: false };
-      }
-    },
-
-    async getDetails(nativeId): Promise<MediaDetail> {
-      return getTmdbBackedMovieDetails({
-        nativeId,
-        idPrefix: opts.idPrefix,
-        mediaType: hasSeries && !hasMovie ? "series" : "movie",
-        isAnime: opts.isAnime,
-      });
-    },
-
-    async getSeasonEpisodes(nativeId, seasonId): Promise<Episode[]> {
-      const parts = nativeId.split(":");
-      const tmdbId = Number.parseInt(parts[2] ?? nativeId, 10);
-      const seasonNum = Number.parseInt(seasonId, 10) || 1;
-      if (!Number.isFinite(tmdbId)) return [];
-      return tmdbGetSeasonEpisodes(
-        tmdbId,
-        seasonNum,
-        (s, ep) => `${opts.idPrefix}:series:${tmdbId}:${s}:${ep}`,
-      );
-    },
-  };
 }

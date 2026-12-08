@@ -353,7 +353,10 @@ export default definePlugin({
     const doc = html.parse(rawHtml);
     const title = decodeHtmlEntities(
       doc.selectOne("h1")?.text() || slug.replace(/-/g, " "),
-    ).trim();
+    )
+      .replace(/\s*\(\d{4}\)\s*$/i, "")
+      .replace(/\s+izle$/i, "")
+      .trim();
     const profileImg = doc.selectOne(
       "img.series-profile-thumb, .series-profile-image img, img[src*='uploads/series'], img[data-src*='uploads/series']",
     );
@@ -372,16 +375,27 @@ export default definePlugin({
       doc.selectOne(".series-profile-summary p, .summary p, p.overview")?.text().trim() ||
       doc.selectOne('meta[name="description"]')?.attr("content")?.trim() ||
       tmdbMeta?.synopsis;
+    const externalIds = tmdbMeta
+      ? {
+          tmdb: tmdbMeta.tmdbId,
+          imdb: tmdbMeta.imdbId,
+          tvdb: tmdbMeta.tvdbId,
+        }
+      : undefined;
     if (isMovie) {
       return {
         nativeId,
         type: "movie",
         title,
+        originalTitle: tmdbMeta?.originalTitle,
         year: tmdbMeta?.year,
         synopsis,
         genres: tmdbMeta?.genres,
+        rating: tmdbMeta?.rating,
+        externalIds,
         poster,
         backdrop,
+        trailerUrl: tmdbMeta?.trailerUrl,
         episodes: [{ streamId: `ep:${encodeURIComponent(pageUrl)}`, season: 1, episode: 1, title }],
       };
     }
@@ -418,11 +432,15 @@ export default definePlugin({
       nativeId,
       type: "series",
       title,
+      originalTitle: tmdbMeta?.originalTitle,
       year: tmdbMeta?.year,
       synopsis,
       genres: tmdbMeta?.genres,
+      rating: tmdbMeta?.rating,
+      externalIds,
       poster,
       backdrop,
+      trailerUrl: tmdbMeta?.trailerUrl,
       seasons,
       episodes,
     };

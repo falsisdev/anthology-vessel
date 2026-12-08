@@ -12,7 +12,13 @@ export interface ExtractorOpts {
 function buildVidmolyCandidates(rawUrl: string): string[] {
   let url = rawUrl.trim();
   if (url.startsWith("//")) url = `https:${url}`;
-  const idMatch = /(?:embed-|\/dl\/|\/)([a-zA-Z0-9]{8,20})(?:\.html)?/i.exec(url);
+  let pathPart = url;
+  try {
+    pathPart = new URL(url).pathname;
+  } catch {
+    pathPart = url;
+  }
+  const idMatch = /(?:embed-|\/dl\/|\/)([a-zA-Z0-9]{8,20})(?:\.html)?$/i.exec(pathPart);
   const vidId = idMatch?.[1];
   const candidates: string[] = [];
 

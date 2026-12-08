@@ -13,10 +13,11 @@ import {
   buildHeaders,
   fetchJson,
   fetchText,
+  isDomainBlockedError,
   rethrowIfDomainBlocked,
   safeRequest,
 } from "./shared/core/http.ts";
-import { finalizeStreams, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
 import { createStream } from "./shared/core/quality.ts";
 import {
   absoluteUrl,
@@ -90,70 +91,90 @@ async function resolveAltLinks(
   }
   if (alts.length === 0) alts.push({ href: filmUrl, name: "Ana Kaynak" });
 
-  const out: StreamCandidate[] = [];
-  for (const alt of alts) {
-    const altHtml = await fetchText(alt.href, {
-      timeoutMs: 8_000,
-      headers: buildHeaders(filmUrl),
-    });
-    if (!altHtml) continue;
-    const videoId = /var\s+videoId\s*=\s*'([^']+)'/.exec(altHtml)?.[1];
-    const videoType = /var\s+videoType\s*=\s*'([^']*)'/.exec(altHtml)?.[1] ?? "";
-    if (!videoId) continue;
-
-    const srcData = await fetchJson<FilmModuSourceResponse>(
-      `${base}/get-source?movie_id=${encodeURIComponent(videoId)}&type=${encodeURIComponent(videoType)}`,
-      {
+  let blockedErr: unknown = null;
+  const settled = await Promise.allSettled(
+    alts.map(async (alt) => {
+      const altHtml = await fetchText(alt.href, {
         timeoutMs: 8_000,
-        headers: {
-          Referer: alt.href,
-          "X-Requested-With": "XMLHttpRequest",
-        },
-      },
-    );
-    if (!srcData?.sources?.length) continue;
-
-    const subtitles: SubtitleTrack[] = [];
-    if (srcData.subtitle) {
-      subtitles.push({
-        id: "tr_0",
-        source: {
-          kind: "url",
-          url: absoluteUrl(base, srcData.subtitle),
-          headers: buildHeaders(`${base}/`),
-        },
-        lang: "tr",
-        label: "Türkçe",
-        format: "vtt",
-        isDefault: true,
+        headers: buildHeaders(filmUrl),
       });
-    }
+      if (!altHtml) return [];
+      const videoId = /var\s+videoId\s*=\s*'([^']+)'/.exec(altHtml)?.[1];
+      const videoType = /var\s+videoType\s*=\s*'([^']*)'/.exec(altHtml)?.[1] ?? "";
+      if (!videoId) return [];
 
-    const audioLower = alt.name.toLowerCase();
-    const audioType: AudioType | undefined = audioLower.includes("dublaj")
-      ? "dub"
-      : audioLower.includes("altyaz")
-        ? "sub"
-        : undefined;
-
-    for (const src of srcData.sources) {
-      if (!src.src) continue;
-      const playUrl = src.src.includes(".m3u8") ? src.src : `${src.src}.m3u8`;
-      const quality =
-        src.label || (src.res ? `${src.res}p` : "1080p");
-      out.push(
-        createStream({
-          url: playUrl,
-          kind: "hls",
-          quality: String(quality),
-          label: `FilmModu • ${alt.name} • ${quality}`,
-          audioType,
-          language: audioType === "dub" ? "tr" : undefined,
-          headers: buildHeaders(`${base}/`),
-          subtitles: subtitles.length > 0 ? subtitles : undefined,
-        }),
+      const srcData = await fetchJson<FilmModuSourceResponse>(
+        `${base}/get-source?movie_id=${encodeURIComponent(videoId)}&type=${encodeURIComponent(videoType)}`,
+        {
+          timeoutMs: 8_000,
+          headers: {
+            Referer: alt.href,
+            "X-Requested-With": "XMLHttpRequest",
+          },
+        },
       );
+      if (!srcData?.sources?.length) return [];
+
+      const subtitles: SubtitleTrack[] = [];
+      if (srcData.subtitle) {
+        subtitles.push({
+          id: "tr_0",
+          source: {
+            kind: "url",
+            url: absoluteUrl(base, srcData.subtitle),
+            headers: buildHeaders(`${base}/`),
+          },
+          lang: "tr",
+          label: "Türkçe",
+          format: "vtt",
+          isDefault: true,
+        });
+      }
+
+      const audioLower = alt.name.toLowerCase();
+      const audioType: AudioType | undefined = audioLower.includes("dublaj")
+        ? "dub"
+        : audioLower.includes("altyaz")
+          ? "sub"
+          : undefined;
+
+      const streams: StreamCandidate[] = [];
+      for (const src of srcData.sources) {
+        if (!src.src) continue;
+        const playUrl = src.src.includes(".m3u8")
+          ? src.src
+          : src.src.includes("?")
+            ? `${src.src}#.m3u8`
+            : `${src.src}.m3u8`;
+        const quality =
+          src.label || (src.res ? `${src.res}p` : "1080p");
+        streams.push(
+          createStream({
+            url: playUrl,
+            kind: "hls",
+            quality: String(quality),
+            label: `FilmModu • ${alt.name} • ${quality}`,
+            audioType,
+            language: audioType === "dub" ? "tr" : undefined,
+            headers: buildHeaders(`${base}/`),
+            subtitles: subtitles.length > 0 ? subtitles : undefined,
+          }),
+        );
+      }
+      return streams;
+    }),
+  );
+
+  const out: StreamCandidate[] = [];
+  for (const res of settled) {
+    if (res.status === "fulfilled") {
+      out.push(...res.value);
+    } else if (isDomainBlockedError(res.reason)) {
+      blockedErr = blockedErr ?? res.reason;
     }
+  }
+  if (out.length === 0 && blockedErr) {
+    throw blockedErr;
   }
   return out;
 }
@@ -332,8 +353,8 @@ export default definePlugin({
         return finalizeStreams(liveStreams);
       }
 
-      const tmdbRaw = streamId.split(":")[0] ?? streamId;
-      const identity = await resolveTmdbIdentity(tmdbRaw, "movie");
+      const route = parseRouteId(streamId);
+      const identity = await resolveTmdbIdentity(route.id, "movie");
       if (!identity) return { streams: [] };
 
       let targetFilmUrl = "";

@@ -13,6 +13,7 @@ import {
   buildHeaders,
   fetchJson,
   fetchText,
+  isDomainBlockedError,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
 import {
@@ -116,14 +117,25 @@ async function resolveBoxIzleEpisode(
   if (frames.length === 0 && containersHtml) {
     frames.push(...extractUniqueFrameUrls(epHtml, base));
   }
-  const streams: StreamCandidate[] = [];
-  for (const src of frames) {
-    streams.push(
-      ...(await extractByEmbedUrl(src, {
+  let blockedErr: unknown = null;
+  const settled = await Promise.allSettled(
+    frames.map((src) =>
+      extractByEmbedUrl(src, {
         sourceLabel: "DiziBoxİzle",
         referer: epUrl,
-      })),
-    );
+      }),
+    ),
+  );
+  const streams: StreamCandidate[] = [];
+  for (const res of settled) {
+    if (res.status === "fulfilled") {
+      streams.push(...res.value);
+    } else if (isDomainBlockedError(res.reason)) {
+      blockedErr = blockedErr ?? res.reason;
+    }
+  }
+  if (streams.length === 0 && blockedErr) {
+    throw blockedErr;
   }
   return streams;
 }
@@ -182,13 +194,15 @@ export default definePlugin({
         }),
       ]);
 
-      const items: MediaSummary[] = (cats ?? [])
-        .filter((c) => c.slug && c.name && (c.count ?? 1) > 0)
-        .map((c) => ({
-          nativeId: `series:${c.slug!}`,
+      const items: MediaSummary[] = sHtml ? parseBoxIzleCards(sHtml, base) : [];
+      for (const c of cats ?? []) {
+        if (!c.slug || !c.name || (c.count ?? 1) <= 0) continue;
+        items.push({
+          nativeId: `series:${c.slug}`,
           type: "series",
-          title: decodeHtmlEntities(c.name!).trim(),
-        }));
+          title: decodeHtmlEntities(c.name).trim(),
+        });
+      }
       for (const post of posts ?? []) {
         if (!post.link || !post.title?.rendered) continue;
         const cleanTitle = decodeHtmlEntities(post.title.rendered).replace(/<[^>]+>/g, "").trim();
@@ -203,7 +217,6 @@ export default definePlugin({
           title: cleanTitle.replace(/\s+\d+\.\s*Sezon.*$/i, "").trim() || cleanTitle,
         });
       }
-      if (sHtml) items.push(...parseBoxIzleCards(sHtml, base));
       return { items: dedupeMediaSummaries(items).slice(0, 30), hasMore: false };
     } catch (err) {
       rethrowIfDomainBlocked(err);
@@ -237,7 +250,7 @@ export default definePlugin({
       const full = absoluteUrl(base, href);
       if (seen.has(full)) continue;
       seen.add(full);
-      const parsed = parseSeasonEpisode(a.text() || full, 1);
+      const parsed = parseSeasonEpisode(full, 1) ?? parseSeasonEpisode(a.text(), 1);
       const s = parsed?.season ?? 1;
       const e = parsed?.episode ?? episodes.length + 1;
       episodes.push({

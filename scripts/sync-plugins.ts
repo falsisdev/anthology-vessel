@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import type { PluginManifest, RepoIndex, RepoPluginEntry } from "vessel";
+import { parseM3uRecords, type ParsedM3uChannelRecord } from "../core/m3u.ts";
 
 const ROOT_DIR = path.resolve(import.meta.dirname, "..");
 const CORE_DIR = path.join(ROOT_DIR, "core");
@@ -24,18 +25,18 @@ const PLUGIN_ICON_MAP: Record<string, string> = {
   anizm: "https://cdn.anizm.net/images/logo_128x128.png",
   asyaanimeleri: "https://www.google.com/s2/favicons?domain=asyaanimeleri.top&sz=128",
   ddizi: "https://www.google.com/s2/favicons?domain=ddizi.tel&sz=128",
-  ddizibox: "https://ddizibox.click/apple-touch-icon.png",
+  ddizibox: "https://www.google.com/s2/favicons?domain=ddizibox.org&sz=128",
   dizibak: `${REPO_RAW_BASE}/assets/logo_1_transparent.png`,
   diziboxizle: "https://www.google.com/s2/favicons?domain=diziboxizle.com&sz=128",
-  dizimom: "https://www.google.com/s2/favicons?domain=ddizimom.icu&sz=128",
+  dizimom: "https://www.google.com/s2/favicons?domain=ddizimom.biz&sz=128",
   dizipod: "https://www.google.com/s2/favicons?domain=dizipod.com&sz=128",
   diziwatch: "https://www.google.com/s2/favicons?domain=diziwatch.org&sz=128",
   diziyou: "https://www.google.com/s2/favicons?domain=diziyou.net&sz=128",
   filmmodu: "https://www.filmmodu.one/icon/192x192.png",
   hdfilmcehennemi: "https://www.google.com/s2/favicons?domain=hdfilmcehennemi.land&sz=128",
   hdfilmdelisi: "https://www.google.com/s2/favicons?domain=hdfilmdelisi1.com&sz=128",
-  hdfilmizle: "https://www.google.com/s2/favicons?domain=hdfilmizle.ink&sz=128",
-  kultfilmler: "https://www.google.com/s2/favicons?domain=kultfilmler.net&sz=128",
+  hdfilmizle: "https://www.google.com/s2/favicons?domain=hdfilmizle.live&sz=128",
+  kultfilmler: "https://www.google.com/s2/favicons?domain=kultfilmler.org&sz=128",
   liderfilmizle: "https://liderfilmizle.vip/icons/icon-192.png",
   puhutv: "https://www.google.com/s2/favicons?domain=puhutv.com&sz=128",
   seicode: "https://www.google.com/s2/favicons?domain=seicode.net&sz=128",
@@ -43,38 +44,15 @@ const PLUGIN_ICON_MAP: Record<string, string> = {
   sinemacx: "https://www.google.com/s2/favicons?domain=sinemacc.com&sz=128",
   sonanime: "https://www.google.com/s2/favicons?domain=sonanime.com&sz=128",
   trdiziizle: "https://www.google.com/s2/favicons?domain=trdiziizle.tv&sz=128",
+  "turkce-altyazi": `${REPO_RAW_BASE}/assets/logo_1_transparent.png`,
   tvdiziler: "https://tvdiziler.tv/assets/v1/img/favicon.png",
   webteizle: "https://www.google.com/s2/favicons?domain=webteizle.info&sz=128",
   yabancidizi: "https://www.google.com/s2/favicons?domain=yabancidizi.news&sz=128",
   "youtube-dizifilm": "https://www.google.com/s2/favicons?domain=youtube.com&sz=128",
 };
 
-export interface RawChannelRecord {
-  id: string;
-  name: string;
-  group: string;
-  logo: string;
-  tvgId?: string;
-  lang: string;
-  urls: string[];
-}
-
 function toPosix(p: string): string {
   return p.split(path.sep).join("/");
-}
-
-function parseExtInfAttr(line: string, attr: string): string {
-  const re = new RegExp(`${attr}="([^"]*)"`, "i");
-  return re.exec(line)?.[1]?.trim() ?? "";
-}
-
-function makeChannelId(name: string, tvgId: string): string {
-  const seed = (tvgId || name)
-    .toLowerCase()
-    .replace(/\.tr$/i, "")
-    .replace(/[^a-z0-9]+/g, "")
-    .trim();
-  return seed || "channel";
 }
 
 function generateTvChannelsData(): void {
@@ -82,63 +60,7 @@ function generateTvChannelsData(): void {
   if (!fs.existsSync(DATA_M3U_PATH) || !fs.existsSync(tvPluginDir)) return;
 
   const raw = fs.readFileSync(DATA_M3U_PATH, "utf8");
-  const lines = raw.split(/\r?\n/);
-  const byKey = new Map<string, RawChannelRecord>();
-  const orderedKeys: string[] = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = (lines[i] ?? "").trim();
-    if (!line.startsWith("#EXTINF")) continue;
-
-    let streamUrl = "";
-    for (let j = i + 1; j < lines.length; j++) {
-      const next = (lines[j] ?? "").trim();
-      if (!next || next.startsWith("#")) {
-        if (next.startsWith("#EXTINF")) break;
-        continue;
-      }
-      streamUrl = next;
-      i = j;
-      break;
-    }
-    if (!streamUrl) continue;
-
-    const commaIdx = line.lastIndexOf(",");
-    const title = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : "Kanal";
-    const tvgName = parseExtInfAttr(line, "tvg-name") || title;
-    const tvgId = parseExtInfAttr(line, "tvg-id");
-    const logo = parseExtInfAttr(line, "tvg-logo");
-    const group = parseExtInfAttr(line, "group-title") || "Genel";
-    const lang = parseExtInfAttr(line, "tvg-lang") || "tr";
-    const backupUrl = parseExtInfAttr(line, "tvg-backup");
-
-    const id = makeChannelId(tvgName, tvgId);
-    const dedupeKey = `${group}::${id}`;
-
-    let existing = byKey.get(dedupeKey);
-    if (!existing) {
-      existing = {
-        id,
-        name: title.replace(/\s+HD$/i, "").trim() || tvgName,
-        group,
-        logo,
-        tvgId: tvgId || undefined,
-        lang,
-        urls: [],
-      };
-      byKey.set(dedupeKey, existing);
-      orderedKeys.push(dedupeKey);
-    }
-
-    if (!existing.urls.includes(streamUrl)) existing.urls.push(streamUrl);
-    if (backupUrl && !existing.urls.includes(backupUrl)) {
-      existing.urls.push(backupUrl);
-    }
-  }
-
-  const records = orderedKeys
-    .map((k) => byKey.get(k))
-    .filter((v): v is RawChannelRecord => Boolean(v));
+  const records: ParsedM3uChannelRecord[] = parseM3uRecords(raw);
 
   const outPath = path.join(tvPluginDir, "channels-data.ts");
   const content =
@@ -151,6 +73,7 @@ function generateTvChannelsData(): void {
     "  tvgId?: string;\n" +
     "  lang: string;\n" +
     "  urls: string[];\n" +
+    "  namedSources?: Array<{ name: string; url: string }>;\n" +
     "}\n\n" +
     `export const EMBEDDED_CHANNELS: readonly EmbeddedChannel[] = ${JSON.stringify(records, null, 2)};\n`;
 

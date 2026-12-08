@@ -67,6 +67,13 @@ Bu adım hiçbir zaman atlanmaz; her yeni promptta tekrar gerekirse durum kontro
 - **Not**: `sinewix` Anthology tarafında devre dışı bırakıldığı için, TMDB tabanlı `vidlink`/`vidmody`/`anthology-m3u` ise `anthology-plus` içinde birleştirildiği için depoda **33 aktif eklenti** (`1` Canlı TV + `1` Anthology+ + `9` film/karma + `14` dizi/TV ağı + `8` anime) yönetilir.
 
 ## Devam Noktası
+- **KAPSAMLI DENETİM + P0–P3 İYİLEŞTİRME (sürüm 1.1.0 — 34 Eklenti)**:
+  - Yeni `turkce-altyazi` eklentisi (OpenSubtitles REST `gunzip` + `windows-1254` ve Stremio v3; `globalThis.vessel.archive` kullanır). `anthology-plus` (`stream` yeteneği, `home_widget`) ve `anthology-tv` (`live_tv_widget`) için Studio UI DSL `renderModule` eklendi. `govod` kaldırıldı.
+  - `core/`: `parseRouteId` (`::`, `tmdb:`), `pickBestCandidate` (<25 → `null`), canlı TV single-flight + 30sn negatif TTL, `tv85/tvnet` anahtar düzeltmesi, ortak `core/m3u.ts` (`tvg-backup2`/`tvg-src` gömülü veriye de giriyor), `core/anime-tracker.ts` ayrıldı, ölü kod temizlendi.
+  - `extractors/video-hosts.ts` barrel'ı host başına dosyalara bölündü (`anizmplayer`, `dailymotion`, `fastplay`, `vidrame`, `vidmoxy`, `mailru`, `mp4upload`, `yourupload`, `rumble`, `hdplayersystem`, `host-utils`); vidmoly/vixolity/closeload/pilavyer ayrıştırma hataları düzeltildi.
+  - Alan adları: `ddizibox.org`, `kultfilmler.org`, `hdfilmdelisi1.com` (SSR HTML + katı IMDb eşleşmesi), `hdfilmizle.live`. `data/canli.m3u` logoları `anthology-vessel/assets/canli/` adresine taşındı, kullanılmayan 18 logo silindi.
+  - `scripts/`: validate (wildcard apex eşleşmesi Rust ile aynı, config dotPath + uiModules + örtük host kontrolü), pack (`dist/` temizliği, `.DS_Store` atlama), mock (`archive`, ham `text()`, şema varsayılanı yok).
+  - Doğrulama: `npm test` PASS, `npm run pack` 34 paket. `test:smoke`: 26 PASS, 6 EMPTY (`anizium`, `anizm`, `diziboxizle`, `trdiziizle`, `tvdiziler`, `youtube-dizifilm` akış 0), 2 UPSTREAM_BLOCKED (`kultfilmler`, `seicode`).
 - **TEK `plugins/` DÜZENİ VE `Anthology+` BİRLEŞTİRME TAMAMLANDI (sürüm 1.0.0 — 33 Eklenti)**:
   - İki ayrı `src/plugins/` ve `plugins/` kopyası kaldırılarak `core/`, `extractors/` ve tek kanonik `plugins/<id>/` yapısına geçildi (`scripts/sync-plugins.ts` paylaşımı yerinde senkronize eder, `channels-data.ts` ve `repo.json` dosyalarını üretir).
   - `core/exact-tmdb-sources.ts` üzerinden TMDB/IMDb kesin eşleşmeli yardımcılar tek noktada toplandı (`hdfilmdelisi`, `sinemacx`, `animecix`, `seicode`, `sonanime` kod tekrarı olmadan paylaşır).

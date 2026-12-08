@@ -228,11 +228,7 @@ export function matchSeicodeEpisode(
     const anyMatch = s.episodes?.find((e) => Number(e.episode_number) === targetEpisode);
     if (anyMatch) return anyMatch;
   }
-  return (
-    seasons.find((s) => (Number(s.season_number) || 1) === targetSeason)?.episodes?.[0] ??
-    seasons[0]?.episodes?.[0] ??
-    null
-  );
+  return null;
 }
 
 export async function resolveSeicodeSlug(opts: {

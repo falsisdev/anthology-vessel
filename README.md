@@ -7,12 +7,12 @@
 **Vessel için İlk Resmi & Referans Native TypeScript Eklenti Deposu**
 
 [![Vessel Native](https://img.shields.io/badge/Vessel-Native%20TypeScript-0EA5E9?style=for-the-badge)](https://github.com/falsisdev/Vessel)
-[![Version](https://img.shields.io/badge/Sürüm-1.0.8-2563EB?style=for-the-badge)](#-eklenti-kataloğu-33-eklenti)
-[![Plugins](https://img.shields.io/badge/Eklentiler-33%20Aktif%20Kaynak-10B981?style=for-the-badge)](#-eklenti-kataloğu-33-eklenti)
+[![Version](https://img.shields.io/badge/Sürüm-1.1.0-2563EB?style=for-the-badge)](#-eklenti-kataloğu-34-eklenti)
+[![Plugins](https://img.shields.io/badge/Eklentiler-34%20Aktif%20Kaynak-10B981?style=for-the-badge)](#-eklenti-kataloğu-34-eklenti)
 [![Strict TypeScript](https://img.shields.io/badge/TypeScript-oxc%20%2B%20QuickJS%20Strict-3178C6?style=for-the-badge)](#-reference-architecture--vessel-sdk-guide-english)
-[![License](https://img.shields.io/badge/Lisans-MIT-F59E0B?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/Lisans-GPL--3.0-F59E0B?style=for-the-badge)](LICENSE)
 
-[Hızlı Kurulum](#-30-saniyede-hızlı-kurulum) • [Canlı TV & Ayarlar](#-canlı-tv-ve-eklenti-ayarları) • [33 Eklenti Kataloğu](#-eklenti-kataloğu-33-eklenti) • [Developer SDK Guide (EN)](#-reference-architecture--vessel-sdk-guide-english)
+[Hızlı Kurulum](#-30-saniyede-hızlı-kurulum) • [Canlı TV & Ayarlar](#-canlı-tv-ve-eklenti-ayarları) • [34 Eklenti Kataloğu](#-eklenti-kataloğu-34-eklenti) • [Developer SDK Guide (EN)](#-reference-architecture--vessel-sdk-guide-english)
 
 </div>
 
@@ -44,8 +44,13 @@ Vessel uygulaması içinde **Extensions (Eklentiler) → Add Repository** bölü
 
 ### Ayarlanabilir Eklenti Parametreleri (`settingsSchema`)
 
-- **`anthology-plus` (`Anthology+` Birleşik TMDB Motoru):**
-  - **Kaynak Anahtarları (`toggle`):** `enableVixolity`, `enableGoVod`, `enableVidlink` _(varsayılan kapalı — istenirse ayarlardan açılabilir)_, `enableHdFilmDelisi`, `enableSinemaCx`, `enableAnimecix`, `enableSeicode`, `enableSonAnime`
+- **`anthology-plus` (`Anthology+` Birleşik TMDB & Stream Motoru):**
+  - **Kaynak Anahtarları (`toggle`):** `enableVixolity`, `enableVidlink` _(varsayılan kapalı)_, `enableHdFilmDelisi`, `enableSinemaCx`, `enableAnimecix`, `enableSeicode` _(varsayılan kapalı)_, `enableSonAnime`
+  - **Sunucu Adresleri (`text`):** `anthologyLiveUrl`, `vidlinkMirror`
+- **`anthology-tv` (`Anthology TV`):**
+  - `anthologyLiveUrl`, `anthologyLiveUsername`, `anthologyLivePassword` (`secret`), `preferredSportSource` (`select`)
+- **`turkce-altyazi` (`Türkçe Altyazı` — OpenSubtitles Sağlayıcısı):**
+  - Harici TMDB/IMDb/bölüm eşleşmesi için OpenSubtitles REST (`gunzip` + `windows-1254`) & Stremio v3 Türkçe altyazı araması
 - **`anizium` (`Anizium`):**
   - `aniziumEmail` & `aniziumPassword`: Anizium API oturum doğrulaması için isteğe bağlı hesap bilgileri
 - **Site tabanlı VOD eklentileri:**
@@ -61,23 +66,23 @@ Vessel uygulaması içinde **Extensions (Eklentiler) → Add Repository** bölü
 
 ```text
 anthology-vessel/
-├── repo.json                 # Generated RepoIndex listing all 33 plugin directories
+├── repo.json                 # Generated RepoIndex listing all 34 plugin directories
 ├── config.json               # Central remote configuration (mirror URLs, API overrides)
 ├── data/canli.m3u            # Source M3U playlist converted into plugins/anthology-tv/channels-data.ts
 ├── types/vessel.d.ts         # Exact TypeScript declarations aligned with vessel-domain & vessel-plugin-rt
 ├── core/                     # Shared runtime utilities (http, config, text, quality, tmdb, live-tv, exact-tmdb-sources, ...)
 ├── extractors/               # Reusable host extractors (closeload, okru, pilavyer, vidmoly, vixolity, ...)
 ├── plugins/<id>/             # Canonical self-contained plugin folders synced in-place by scripts/sync-plugins.ts
-│   ├── manifest.json         # Vessel schemaVersion: 1 manifest (capabilities, domains, settingsSchema toggles)
+│   ├── manifest.json         # Vessel schemaVersion: 1 manifest (capabilities, domains, uiModules, settingsSchema)
 │   ├── index.ts              # Plugin entry exporting definePlugin(...)
 │   └── shared/...            # Only the core/extractor files imported by this plugin (no ../ escapes)
 └── scripts/
     ├── sync-plugins.ts       # Traces static imports from core/ & extractors/ & builds plugins/<id>/shared + repo.json
-    ├── validate-repo.ts      # Validates schemas, domain policies, and oxc erasableSyntaxOnly compliance
+    ├── validate-repo.ts      # Validates schemas, domain policies, config dotPaths, uiModules, and oxc compliance
     ├── pack-plugins.ts       # Builds dist/<id>.plugin.vessel ZIP packages on demand
-    ├── vessel-mock.ts        # Faithful Node host mock implementing "vessel" SDK + DomainPolicy
-    ├── test-unit.ts          # Offline unit assertions for text, quality, M3U, toggles, extractors
-    └── test-smoke.ts         # Live end-to-end smoke runner across all 33 plugins
+    ├── vessel-mock.ts        # Faithful Node host mock implementing "vessel" SDK + DomainPolicy + archive
+    ├── test-unit.ts          # Offline unit assertions for text, quality, M3U, subtitles, toggles, extractors
+    └── test-smoke.ts         # Live end-to-end smoke runner across all 34 plugins
 ```
 
 ### Native Plugin Contract (`manifest.json` + `definePlugin`)
@@ -86,17 +91,20 @@ Every Vessel native plugin package under `plugins/<id>/` contains:
 
 1. **`manifest.json`** (`schemaVersion: 1`):
    - `id`, `name`, `version`, `entry` (`"index.ts"`)
-   - `capabilities`: subset of `["vod", "live_tv", "search", "subtitles", "skip_segments"]`
+   - `capabilities`: subset of `["vod", "live_tv", "search", "subtitles", "extractor", "stream", "debrid"]`
    - `contentTypes`: `["movie", "series", "anime", "live"]` (note: `MediaSummary.type` and `MediaDetail.type` remain strictly `"movie" | "series" | "live"`, with `isAnime: true` set on anime items)
    - `domains`: explicit allowlist of every host the plugin queries (`allowAnyHttps` stays `false`)
-   - `settingsSchema`: declarative settings UI (`text`, `secret`, `select`, `toggle`, `number`) read via `storage.getSetting(key)`
+   - `uiModules`: declarative Studio UI DSL surfaces (`home_widget`, `live_tv_widget`, ...) backed by `renderModule`
+   - `settingsSchema`: declarative settings UI (`text`, `secret`, `toggle`, `select`) read via `storage.getSetting(key)`
 
 2. **`index.ts`** exporting `definePlugin(...)` from `"vessel"`:
    - `getHomeFeed(cursor?)` → `{ sections: HomeSection[] }`
    - `search(query, filters, page)` → `{ items: MediaSummary[], hasMore: boolean }`
-   - `getDetails(nativeId)` → `MediaDetail` (with `seasons`, `episodes`, optional `externalIds`)
+   - `getDetails(nativeId)` → `MediaDetail` (with `seasons`, `episodes`, optional `externalIds`, `trailerUrl`)
    - `getSeasonEpisodes?(nativeId, season)` → lazy episode loading
    - `getStreams(streamId)` → `{ streams: StreamCandidate[] }`
+   - `searchSubtitles?(query)` / `resolveSubtitle?(subtitleId)` → `SubtitleResult` (for subtitle plugins like `turkce-altyazi`)
+   - `renderModule?(moduleId, context)` → `UiDslDocument` (for Studio UI modules)
 
 3. **Vessel Sandbox Rules (`oxc` + `rquickjs`):**
    - Author in **erasable TypeScript** (`erasableSyntaxOnly: true`, `isolatedModules: true`, `verbatimModuleSyntax: true`): avoid `enum`, `namespace`, parameter properties, and CommonJS `require`.
@@ -109,8 +117,8 @@ Every Vessel native plugin package under `plugins/<id>/` contains:
 ```bash
 npm install
 npm test                  # Strict tsc --noEmit + sync + manifest/AST validation + unit assertions
-npm run test:smoke        # Live smoke tests across all 33 plugins
-npm run test:smoke -- anthology-tv anizium
+npm run test:smoke        # Live smoke tests across all 34 plugins
+npm run test:smoke -- anthology-tv anizium turkce-altyazi
 npm run pack              # Optional .plugin.vessel archives in dist/
 ```
 

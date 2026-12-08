@@ -57,10 +57,14 @@ export async function resolveSinemaCxPage(
     }
   }
 
-  const bodyLower = doc.selectOne("body")?.text().toLowerCase() ?? "";
-  const audioType = bodyLower.includes("dublaj")
+  const audioHint = (
+    doc.selectOne("h1")?.text() ||
+    doc.selectOne(".film-bilgi, .dil, .ses, .badge, .tab")?.text() ||
+    ""
+  ).toLowerCase();
+  const audioType = audioHint.includes("dublaj")
     ? "dub"
-    : bodyLower.includes("altyaz")
+    : audioHint.includes("altyaz")
       ? "sub"
       : undefined;
 
@@ -90,7 +94,7 @@ export async function resolveSinemaCxPage(
     {
       timeoutMs: 6_000,
       headers: {
-        Referer: iframeUrl.toLowerCase(),
+        Referer: iframeUrl,
         "X-Requested-With": "XMLHttpRequest",
       },
     },

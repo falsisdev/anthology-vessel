@@ -1,5 +1,12 @@
 import { definePlugin } from "vessel";
-import type { HomeFeed, MediaDetail, SearchPage, StreamResult } from "vessel";
+import type {
+  HomeFeed,
+  MediaDetail,
+  SearchPage,
+  StreamResult,
+  UiDslDocument,
+  UiDslMediaItem,
+} from "vessel";
 import { rethrowIfDomainBlocked } from "./shared/core/http.ts";
 import {
   buildChannelDetail,
@@ -79,6 +86,97 @@ export default definePlugin({
     } catch (err) {
       rethrowIfDomainBlocked(err);
       return { streams: [] };
+    }
+  },
+
+  async renderModule(moduleId): Promise<UiDslDocument | null> {
+    if (moduleId !== "anthology-tv-sports-board") return null;
+    try {
+      const channels = await loadLiveChannels(EMBEDDED_CHANNELS);
+      const pick = (secId: string, limit: number): UiDslMediaItem[] =>
+        channels
+          .filter((c) => c.sectionId === secId)
+          .slice(0, limit)
+          .map((c) => ({
+            nativeId: `${c.sectionId}:${c.id}`,
+            title: c.name,
+            subtitle: c.sectionTitle,
+            poster: c.logo,
+            badge: "CANLI",
+          }));
+
+      const sporCount = channels.filter((c) => c.sectionId === "spor").length;
+      const ulusalCount = channels.filter((c) => c.sectionId === "ulusal").length;
+
+      return {
+        schemaVersion: 1,
+        title: "Canlı Yayın & Spor Rehberi",
+        badge: "CANLI",
+        refreshSecs: 900,
+        root: {
+          type: "column",
+          gap: 10,
+          children: [
+            {
+              type: "row",
+              gap: 10,
+              wrap: true,
+              children: [
+                { type: "live_dot", label: `${channels.length} Kanal Çevrimiçi` },
+                {
+                  type: "stat_tile",
+                  label: "Spor Kanalları",
+                  value: String(sporCount),
+                  tone: "accent",
+                },
+                {
+                  type: "stat_tile",
+                  label: "Ulusal Kanallar",
+                  value: String(ulusalCount),
+                },
+                {
+                  type: "button",
+                  label: "Yenile",
+                  variant: "secondary",
+                  action: { kind: "refresh_module" },
+                },
+              ],
+            },
+            {
+              type: "tabs",
+              tabs: [
+                {
+                  id: "spor",
+                  label: "Spor",
+                  content: {
+                    type: "media_card_row",
+                    items: pick("spor", 18),
+                  },
+                },
+                {
+                  id: "ulusal",
+                  label: "Ulusal",
+                  content: {
+                    type: "media_card_row",
+                    items: pick("ulusal", 18),
+                  },
+                },
+                {
+                  id: "haber",
+                  label: "Haber",
+                  content: {
+                    type: "media_card_row",
+                    items: pick("haber", 18),
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      };
+    } catch (err) {
+      rethrowIfDomainBlocked(err);
+      return null;
     }
   },
 });

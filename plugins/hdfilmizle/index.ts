@@ -11,10 +11,11 @@ import { configStringArray, resolveBaseUrl } from "./shared/core/config.ts";
 import {
   buildHeaders,
   fetchText,
+  isDomainBlockedError,
   postForm,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
-import { finalizeStreams, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
 import {
   absoluteUrl,
   decodeHtmlEntities,
@@ -178,7 +179,18 @@ async function extractPageStreams(
         }
       }
       if (partTasks.length > 0) {
-        streams.push(...(await Promise.all(partTasks)).flat());
+        let blockedErr: unknown = null;
+        const settled = await Promise.allSettled(partTasks);
+        for (const res of settled) {
+          if (res.status === "fulfilled") {
+            streams.push(...res.value);
+          } else if (isDomainBlockedError(res.reason)) {
+            blockedErr = blockedErr ?? res.reason;
+          }
+        }
+        if (streams.length === 0 && blockedErr) {
+          throw blockedErr;
+        }
       }
     } catch {
       // Ignore invalid parts payload
@@ -346,7 +358,8 @@ export default definePlugin({
         return finalizeStreams(await extractPageStreams(pageUrl, origin));
       }
 
-      const identity = await resolveTmdbIdentity(streamId.split(":")[0] ?? streamId, "movie");
+      const route = parseRouteId(streamId);
+      const identity = await resolveTmdbIdentity(route.id, "movie");
       if (!identity) return { streams: [] };
 
       for (const q of [identity.originalTitle, identity.title].filter(Boolean)) {

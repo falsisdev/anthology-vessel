@@ -222,7 +222,10 @@ async function enrichNetworkDetailWithTmdb(
     hit = await searchTurkishTvOnTmdb(slugTitle);
   }
   const identity = hit
-    ? await resolveTmdbIdentity(`series:${hit.id}`, "series").catch(() => null)
+    ? await resolveTmdbIdentity(`series:${hit.id}`, "series").catch((err) => {
+        rethrowIfDomainBlocked(err);
+        return null;
+      })
     : null;
 
   if (!identity) {
@@ -243,7 +246,10 @@ async function enrichNetworkDetailWithTmdb(
   if (seasonNumbers.length > 0) {
     const seasonResults = await Promise.all(
       seasonNumbers.map((sNum) =>
-        tmdbGetSeasonEpisodes(identity.tmdbId, sNum, (s, e) => `${s}:${e}`).catch(() => []),
+        tmdbGetSeasonEpisodes(identity.tmdbId, sNum, (s, e) => `${s}:${e}`).catch((err) => {
+          rethrowIfDomainBlocked(err);
+          return [];
+        }),
       ),
     );
     for (const list of seasonResults) {
@@ -272,6 +278,22 @@ async function enrichNetworkDetailWithTmdb(
   const poster = identity.poster ?? networkFallbackPoster;
   const backdrop = identity.backdrop ?? identity.poster ?? networkFallbackPoster;
 
+  const seasonCounts = new Map<number, number>();
+  for (const ep of enrichedEpisodes) {
+    seasonCounts.set(ep.season, (seasonCounts.get(ep.season) ?? 0) + 1);
+  }
+  const actualSeasons = Array.from(seasonCounts.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([sNum, count]) => {
+      const tmdbSeason = identity.seasons.find((x) => x.season === sNum);
+      return {
+        id: String(sNum),
+        season: sNum,
+        title: tmdbSeason?.title || `${sNum}. Sezon`,
+        episodeCount: count,
+      };
+    });
+
   return {
     nativeId,
     type: "series",
@@ -283,11 +305,13 @@ async function enrichNetworkDetailWithTmdb(
     backdrop,
     genres: identity.genres.length > 0 ? identity.genres : ["Yerli Dizi"],
     rating: identity.rating,
+    trailerUrl: identity.trailerUrl,
     externalIds: {
       tmdb: identity.tmdbId,
       imdb: identity.imdbId,
+      tvdb: identity.tvdbId,
     },
-    seasons: identity.seasons.length > 0 ? identity.seasons : undefined,
+    seasons: actualSeasons.length > 0 ? actualSeasons : undefined,
     episodes: enrichedEpisodes,
   };
 }
@@ -817,13 +841,18 @@ async function fetchAllNetworkShows(bases: NetworkBases): Promise<{
   atv: MediaSummary[];
   tv2: MediaSummary[];
 }> {
+  const safeFetch = (p: Promise<MediaSummary[]>): Promise<MediaSummary[]> =>
+    p.catch((err) => {
+      rethrowIfDomainBlocked(err);
+      return [];
+    });
   const [now, show, kanald, star, atv, tv2] = await Promise.all([
-    fetchNowHomeShows(bases.now).catch(() => []),
-    fetchShowHomeShows(bases.show).catch(() => []),
-    fetchKanalDHomeShows(bases.kanald).catch(() => []),
-    fetchStarHomeShows(bases.star).catch(() => []),
-    fetchAtvHomeShows(bases.atv).catch(() => []),
-    fetchTv2HomeShows(bases.tv2).catch(() => []),
+    safeFetch(fetchNowHomeShows(bases.now)),
+    safeFetch(fetchShowHomeShows(bases.show)),
+    safeFetch(fetchKanalDHomeShows(bases.kanald)),
+    safeFetch(fetchStarHomeShows(bases.star)),
+    safeFetch(fetchAtvHomeShows(bases.atv)),
+    safeFetch(fetchTv2HomeShows(bases.tv2)),
   ]);
   return { now, show, kanald, star, atv, tv2 };
 }
@@ -832,15 +861,13 @@ function buildSequentialEpisodes(
   prefix: string,
   slug: string,
   maxEpisode: number,
-  explicitEpisodes: Map<number, Episode> = new Map(),
+  explicitEpisodes: Map<string, Episode> = new Map(),
 ): Episode[] {
+  const out: Episode[] = Array.from(explicitEpisodes.values());
+  const coveredS1 = new Set(out.filter((x) => x.season === 1).map((x) => x.episode));
   const count = Math.max(maxEpisode, 1);
-  const out: Episode[] = [];
   for (let ep = 1; ep <= count; ep++) {
-    const existing = explicitEpisodes.get(ep);
-    if (existing) {
-      out.push(existing);
-    } else {
+    if (!coveredS1.has(ep)) {
       out.push({
         streamId: `${prefix}:${slug}:1:${ep}`,
         season: 1,
@@ -849,6 +876,7 @@ function buildSequentialEpisodes(
       });
     }
   }
+  out.sort((a, b) => a.season - b.season || a.episode - b.episode);
   return out;
 }
 
@@ -893,7 +921,10 @@ export default definePlugin({
       );
       const enriched = await Promise.all(
         matched.slice(0, 12).map(async (item) => {
-          const hit = await searchTurkishTvOnTmdb(item.title).catch(() => null);
+          const hit = await searchTurkishTvOnTmdb(item.title).catch((err) => {
+            rethrowIfDomainBlocked(err);
+            return null;
+          });
           if (!hit) return item;
           return {
             ...item,
@@ -948,17 +979,18 @@ export default definePlugin({
       const doc = html.parse(showHtml);
       const title = extractShowTitleFromDoc(doc, cleanSlug);
       const poster = doc.selectOne('meta[property="og:image"]')?.attr("content") ?? undefined;
-      const explicit = new Map<number, Episode>();
-      let maxEp = 0;
+      const explicit = new Map<string, Episode>();
+      let maxS1Ep = 0;
       for (const a of doc.select('a[href*="/dizi/tum_bolumler/"]')) {
         const href = a.attr("href") ?? "";
         const m = /-sezon-(\d+)-bolum-(\d+)-izle/i.exec(href) ?? /-(\d+)-bolum-izle/i.exec(href);
         if (!m) continue;
         const s = m[2] ? Number.parseInt(m[1]!, 10) : 1;
         const e = m[2] ? Number.parseInt(m[2]!, 10) : Number.parseInt(m[1]!, 10);
-        maxEp = Math.max(maxEp, e);
-        if (!explicit.has(e)) {
-          explicit.set(e, {
+        if (s === 1) maxS1Ep = Math.max(maxS1Ep, e);
+        const key = `${s}:${e}`;
+        if (!explicit.has(key)) {
+          explicit.set(key, {
             streamId: `show:${cleanSlug}:${s}:${e}:${encodeURIComponent(href)}`,
             season: s,
             episode: e,
@@ -966,7 +998,7 @@ export default definePlugin({
           });
         }
       }
-      const episodes = buildSequentialEpisodes("show", slug, maxEp || 1, explicit);
+      const episodes = buildSequentialEpisodes("show", slug, maxS1Ep || 1, explicit);
       return enrichNetworkDetailWithTmdb(nativeId, title, cleanSlug, poster, episodes);
     }
 

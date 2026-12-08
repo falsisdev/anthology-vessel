@@ -14,7 +14,7 @@ import {
   fetchText,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
-import { finalizeStreams, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId, pickBestCandidate } from "./shared/core/plugin-helpers.ts";
 import { createStream } from "./shared/core/quality.ts";
 import {
   absoluteUrl,
@@ -25,7 +25,7 @@ import {
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 import { extractByEmbedUrl } from "./shared/extractors/video-hosts.ts";
 
-const DEFAULT_BASE = "https://kultfilmler.net";
+const DEFAULT_BASE = "https://kultfilmler.org";
 
 function parseKultCards(rawHtml: string, base: string): MediaSummary[] {
   const doc = html.parse(rawHtml);
@@ -81,7 +81,7 @@ async function resolvePageStreams(
 
   const srcScript = doc.selectOne("#kf-srcdata")?.html() ?? "";
   if (srcScript) {
-    const re = /src=\\?"([^"\\]+)"/g;
+    const re = /src=["\\]+([^"\\]+)/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(srcScript)) !== null) {
       pushUrl(m[1]);
@@ -127,17 +127,23 @@ export default definePlugin({
         DEFAULT_BASE,
         "mirrorUrl",
       );
-      const htmlText = await fetchText(`${base}/category/aksiyon-filmleri-izle/`, {
-        timeoutMs: 10_000,
-        headers: buildHeaders(`${base}/`),
-      });
-      const items = htmlText ? parseKultCards(htmlText, base) : [];
-      return {
-        sections:
-          items.length > 0
-            ? [{ id: "action", title: "Öne Çıkan Filmler", layout: "poster", items }]
-            : [],
-      };
+      const [homeHtml, actionHtml] = await Promise.all([
+        fetchText(`${base}/`, {
+          timeoutMs: 10_000,
+          headers: buildHeaders(`${base}/`),
+        }),
+        fetchText(`${base}/category/aksiyon-filmleri-izle/`, {
+          timeoutMs: 10_000,
+          headers: buildHeaders(`${base}/`),
+        }),
+      ]);
+      const homeItems = homeHtml ? parseKultCards(homeHtml, base) : [];
+      const actionItems = actionHtml ? parseKultCards(actionHtml, base) : [];
+      const sections = [
+        { id: "featured", title: "Yeni Eklenenler", layout: "poster" as const, items: homeItems },
+        { id: "action", title: "Aksiyon Filmleri", layout: "poster" as const, items: actionItems },
+      ].filter((s) => s.items.length > 0);
+      return { sections };
     } catch (err) {
       rethrowIfDomainBlocked(err);
       return { sections: [] };
@@ -254,9 +260,9 @@ export default definePlugin({
         return finalizeStreams(await resolvePageStreams(pageUrl, base));
       }
 
-      const parts = streamId.split(":");
-      const typeHint: "movie" | "series" = parts[1] && parts[2] ? "series" : "movie";
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" = route.mediaType === "series" ? "series" : "movie";
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
 
       for (const q of [identity.title, identity.originalTitle].filter(Boolean)) {
@@ -279,7 +285,16 @@ export default definePlugin({
           identity.year,
         );
         if (best) {
-          return finalizeStreams(await resolvePageStreams(best.url, base));
+          let targetUrl = best.url;
+          if (best.type === "series") {
+            const detail = await this.getDetails!(`series:${encodeURIComponent(best.url)}`);
+            const ep = detail.episodes.find(
+              (x) => x.season === route.season && x.episode === route.episode,
+            );
+            if (!ep) return { streams: [] };
+            targetUrl = decodeURIComponent(ep.streamId.replace(/^ep:/, ""));
+          }
+          return finalizeStreams(await resolvePageStreams(targetUrl, base));
         }
       }
 

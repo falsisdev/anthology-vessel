@@ -94,7 +94,7 @@ export default definePlugin({
   async getHomeFeed(): Promise<HomeFeed> {
     try {
       const base = await resolveBaseUrl("urls.series.dizimom.base", DEFAULT_BASE, "mirrorUrl");
-      const rawHtml = await fetchText(`${base}/`, { timeoutMs: 3_500, headers: buildHeaders(`${base}/`) });
+      const rawHtml = await fetchText(`${base}/`, { timeoutMs: 8_000, headers: buildHeaders(`${base}/`) });
       const items = rawHtml ? parseMomCards(rawHtml, base) : [];
       const series = items.filter((i) => i.type === "series").slice(0, 30);
       const movies = items.filter((i) => i.type === "movie").slice(0, 30);
@@ -114,7 +114,7 @@ export default definePlugin({
       if (page > 1 || !query.trim()) return { items: [], hasMore: false };
       const base = await resolveBaseUrl("urls.series.dizimom.base", DEFAULT_BASE, "mirrorUrl");
       const rawHtml = await fetchText(`${base}/ara?q=${encodeURIComponent(query.trim())}`, {
-        timeoutMs: 5_000,
+        timeoutMs: 8_000,
         headers: buildHeaders(`${base}/`),
       });
       return { items: rawHtml ? parseMomCards(rawHtml, base).slice(0, 30) : [], hasMore: false };
@@ -149,21 +149,50 @@ export default definePlugin({
 
     const episodes: Episode[] = [];
     const seen = new Set<string>();
-    for (const a of doc.select("a[href*='/sezon-'][href*='/bolum-']")) {
-      const href = a.attr("href");
-      if (!href) continue;
-      const full = absoluteUrl(base, href);
-      if (seen.has(full)) continue;
-      seen.add(full);
-      const parsed = parseSeasonEpisode(full, 1);
-      const s = parsed?.season ?? 1;
-      const e = parsed?.episode ?? episodes.length + 1;
-      episodes.push({
-        streamId: `page:${encodeURIComponent(full)}`,
-        season: s,
-        episode: e,
-        title: `${s}. Sezon ${e}. Bölüm`,
-      });
+    const collectSeasonEps = (sDoc: ReturnType<typeof html.parse>): void => {
+      for (const a of sDoc.select("a[href*='/sezon-'][href*='/bolum-']")) {
+        const href = a.attr("href");
+        if (!href) continue;
+        const full = absoluteUrl(base, href);
+        if (seen.has(full)) continue;
+        seen.add(full);
+        const parsed = parseSeasonEpisode(full, 1);
+        const s = parsed?.season ?? 1;
+        const e = parsed?.episode ?? episodes.length + 1;
+        episodes.push({
+          streamId: `page:${encodeURIComponent(full)}`,
+          season: s,
+          episode: e,
+          title: `${s}. Sezon ${e}. Bölüm`,
+        });
+      }
+    };
+    collectSeasonEps(doc);
+
+    const extraSeasons = new Set<number>();
+    for (const el of doc.select('a[href*="sezon="]')) {
+      const m = /sezon=(\d+)/i.exec(el.attr("href") ?? "");
+      if (m?.[1]) {
+        const sn = Number.parseInt(m[1], 10);
+        if (Number.isFinite(sn) && sn > 1) extraSeasons.add(sn);
+      }
+    }
+    if (extraSeasons.size > 0) {
+      const baseShowUrl = pageUrl.split("?")[0] ?? pageUrl;
+      const sHtmls = await Promise.all(
+        Array.from(extraSeasons)
+          .sort((a, b) => a - b)
+          .slice(0, 12)
+          .map((sn) =>
+            fetchText(`${baseShowUrl}?sezon=${sn}`, {
+              timeoutMs: 8_000,
+              headers: buildHeaders(`${base}/`),
+            }),
+          ),
+      );
+      for (const sHtml of sHtmls) {
+        if (sHtml) collectSeasonEps(html.parse(sHtml));
+      }
     }
     episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
     const seasons: SeasonSummary[] = Array.from(new Set(episodes.map((e) => e.season))).map((s) => ({

@@ -17,6 +17,7 @@ import {
 import {
   dedupeMediaSummaries,
   finalizeStreams,
+  parseRouteId,
   pickBestCandidate,
 } from "./shared/core/plugin-helpers.ts";
 import { createStream, inferStreamKind } from "./shared/core/quality.ts";
@@ -27,8 +28,11 @@ import {
   ultraClean,
 } from "./shared/core/text.ts";
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
-import { extractDailymotion } from "./shared/extractors/video-hosts.ts";
-import { searchOfficialYouTubeEpisode } from "./shared/extractors/youtube.ts";
+import { extractDailymotion } from "./shared/extractors/dailymotion.ts";
+import {
+  resolveYouTubeInnertube,
+  searchOfficialYouTubeEpisode,
+} from "./shared/extractors/youtube.ts";
 
 const DEFAULT_BASE = "https://www.ddizi.tel";
 
@@ -166,6 +170,11 @@ async function resolveDdiziEpisodeStreams(
       streams.push(
         ...(await extractDailymotion(src, { sourceLabel: "DDizi", language: "tr" })),
       );
+    } else if (src.includes("youtube.com") || src.includes("youtu.be")) {
+      const yt = await resolveYouTubeInnertube(src, "DDizi");
+      if (yt) {
+        streams.push(...yt.streams);
+      }
     }
   }
   return streams;
@@ -500,19 +509,10 @@ export default definePlugin({
         return { streams: [] };
       }
 
-      const parts = streamId.split(":");
-      let idToken = parts[0] ?? streamId;
-      let seasonNum = Number.parseInt(parts[1] ?? "1", 10) || 1;
-      let episodeNum = Number.parseInt(parts[2] ?? "1", 10) || 1;
-      if (parts.length >= 4 && (parts[0] === "tmdb" || parts[0] === "ddizi")) {
-        idToken = parts[1] ?? streamId;
-        seasonNum = Number.parseInt(parts[2] ?? "1", 10) || 1;
-        episodeNum = Number.parseInt(parts[3] ?? "1", 10) || 1;
-      } else if (parts.length >= 5 && (parts[1] === "series" || parts[1] === "tv" || parts[1] === "movie")) {
-        idToken = parts[2] ?? streamId;
-        seasonNum = Number.parseInt(parts[3] ?? "1", 10) || 1;
-        episodeNum = Number.parseInt(parts[4] ?? "1", 10) || 1;
-      }
+      const route = parseRouteId(streamId);
+      const idToken = route.id;
+      const seasonNum = route.season;
+      const episodeNum = route.episode;
 
       const identity = await resolveTmdbIdentity(idToken, "series");
       if (!identity) return { streams: [] };

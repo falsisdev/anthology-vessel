@@ -10,7 +10,7 @@ import {
   postJson,
   rethrowIfDomainBlocked,
 } from "./shared/core/http.ts";
-import { finalizeStreams } from "./shared/core/plugin-helpers.ts";
+import { finalizeStreams, parseRouteId } from "./shared/core/plugin-helpers.ts";
 import { asciiFold } from "./shared/core/text.ts";
 import { resolveTmdbIdentity } from "./shared/core/tmdb.ts";
 import {
@@ -143,31 +143,41 @@ export default definePlugin({
     };
   },
 
-  async search(query, _filters, page): Promise<SearchPage> {
+  async search(query, filters, page): Promise<SearchPage> {
     try {
       if (page > 1 || !query.trim()) return { items: [], hasMore: false };
       const qLower = asciiFold(query);
+      const reqType = filters?.mediaType;
       const curated = [...CURATED_SERIES, ...CURATED_MOVIES]
         .filter((x) => asciiFold(x.title).includes(qLower))
-        .map<MediaSummary>((x) => ({
-          nativeId: `tmdb:${CURATED_MOVIES.some((m) => m.tmdbId === x.tmdbId) ? "movie" : "series"}:${x.tmdbId}`,
-          type: CURATED_MOVIES.some((m) => m.tmdbId === x.tmdbId) ? "movie" : "series",
-          title: x.title,
-          year: x.year,
-          poster: x.poster,
-        }));
+        .map<MediaSummary>((x) => {
+          const isMovie = CURATED_MOVIES.some((m) => m.tmdbId === x.tmdbId);
+          return {
+            nativeId: `tmdb:${isMovie ? "movie" : "series"}:${x.tmdbId}`,
+            type: isMovie ? "movie" : "series",
+            title: x.title,
+            year: x.year,
+            poster: x.poster,
+          };
+        })
+        .filter((x) => !reqType || reqType === "all" || x.type === reqType);
 
-      const ytHits = await searchYouTubeMweb(`${query.trim()} tek parca full izle`);
+      const ytQuery =
+        reqType === "series"
+          ? `${query.trim()} 1. bolum`
+          : `${query.trim()} tek parca full izle`;
+      const ytHits = await searchYouTubeMweb(ytQuery);
       const fullVods = ytHits.filter((h) => h.durationSec >= 900);
       const selectedHits = fullVods.length > 0 ? fullVods : ytHits.filter((h) => h.durationSec === 0);
-      const videoItems: MediaSummary[] = selectedHits
-        .slice(0, 15)
-        .map((h) => ({
-          nativeId: `ytvid:${h.id}:${encodeURIComponent(h.title)}`,
-          type: "movie",
-          title: h.title,
-          poster: h.poster,
-        }));
+      const videoItems: MediaSummary[] =
+        reqType === "series"
+          ? []
+          : selectedHits.slice(0, 15).map((h) => ({
+              nativeId: `ytvid:${h.id}:${encodeURIComponent(h.title)}`,
+              type: "movie",
+              title: h.title,
+              poster: h.poster,
+            }));
 
       return { items: [...curated, ...videoItems], hasMore: false };
     } catch (err) {
@@ -211,15 +221,22 @@ export default definePlugin({
       };
     }
 
-    const epCount = Math.min(identity?.seasons[0]?.episodeCount ?? 20, 40);
+    const validSeasons = (identity?.seasons ?? []).filter((s) => s.season > 0);
+    const seasonsToBuild =
+      validSeasons.length > 0
+        ? validSeasons.slice(0, 12)
+        : [{ id: "1", season: 1, title: "1. Sezon", episodeCount: 20 }];
     const episodes: Episode[] = [];
-    for (let e = 1; e <= epCount; e++) {
-      episodes.push({
-        streamId: `ytep:${encodeURIComponent(title)}:1:${e}`,
-        season: 1,
-        episode: e,
-        title: `${e}. Bölüm`,
-      });
+    for (const s of seasonsToBuild) {
+      const epCount = Math.min(s.episodeCount ?? 20, 60);
+      for (let e = 1; e <= epCount; e++) {
+        episodes.push({
+          streamId: `ytep:${encodeURIComponent(title)}:${s.season}:${e}`,
+          season: s.season,
+          episode: e,
+          title: seasonsToBuild.length > 1 ? `${s.season}. Sezon ${e}. Bölüm` : `${e}. Bölüm`,
+        });
+      }
     }
     return {
       nativeId,
@@ -229,6 +246,11 @@ export default definePlugin({
       poster: identity?.poster,
       backdrop: identity?.backdrop,
       synopsis: identity?.synopsis,
+      genres: identity?.genres,
+      rating: identity?.rating,
+      externalIds: identity
+        ? { tmdb: identity.tmdbId, imdb: identity.imdbId }
+        : undefined,
       episodes,
     };
   },
@@ -251,15 +273,28 @@ export default definePlugin({
       }
 
       if (streamId.startsWith("ytep:")) {
-        const [, encTitle, , epStr] = streamId.split(":");
+        const [, encTitle, sStr, epStr] = streamId.split(":");
         const title = decodeURIComponent(encTitle ?? "");
+        const sNum = Number.parseInt(sStr ?? "1", 10) || 1;
         const epNum = Number.parseInt(epStr ?? "1", 10) || 1;
-        return finalizeStreams(await searchOfficialYouTubeEpisode(title, epNum, "YouTube Resmi"));
+        let absEp = epNum;
+        if (sNum > 1) {
+          const curated = CURATED_SERIES.find((c) => asciiFold(c.title) === asciiFold(title));
+          if (curated) {
+            const id = await resolveTmdbIdentity(curated.tmdbId, "series");
+            const prev = (id?.seasons ?? [])
+              .filter((x) => x.season > 0 && x.season < sNum)
+              .reduce((acc, x) => acc + (x.episodeCount ?? 0), 0);
+            if (prev > 0) absEp = prev + epNum;
+          }
+        }
+        return finalizeStreams(await searchOfficialYouTubeEpisode(title, absEp, "YouTube Resmi"));
       }
 
-      const parts = streamId.split(":");
-      const typeHint: "movie" | "series" = parts[1] && parts[2] ? "series" : "movie";
-      const identity = await resolveTmdbIdentity(parts[0] ?? streamId, typeHint);
+      const route = parseRouteId(streamId);
+      const typeHint: "movie" | "series" =
+        route.mediaType === "series" || streamId.split(":").length >= 3 ? "series" : "movie";
+      const identity = await resolveTmdbIdentity(route.id, typeHint);
       if (!identity) return { streams: [] };
 
       if (typeHint === "movie") {
@@ -271,9 +306,15 @@ export default definePlugin({
         return { streams: [] };
       }
 
-      const eTarget = Number.parseInt(parts[2] ?? "1", 10) || 1;
+      let absEpisode = route.episode;
+      if (route.season > 1 && identity.seasons.length > 0) {
+        const prev = identity.seasons
+          .filter((s) => s.season > 0 && s.season < route.season)
+          .reduce((acc, s) => acc + (s.episodeCount ?? 0), 0);
+        if (prev > 0) absEpisode = prev + route.episode;
+      }
       return finalizeStreams(
-        await searchOfficialYouTubeEpisode(identity.title, eTarget, "YouTube Resmi"),
+        await searchOfficialYouTubeEpisode(identity.title, absEpisode, "YouTube Resmi"),
       );
     } catch (err) {
       rethrowIfDomainBlocked(err);

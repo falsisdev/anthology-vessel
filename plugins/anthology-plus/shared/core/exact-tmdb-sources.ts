@@ -1,5 +1,4 @@
 export { resolveVidlinkByIdentity } from "./sources/vidlink.ts";
-export { resolveGoVodByIdentity } from "./sources/govod.ts";
 export {
   extractVidmodyEmbed,
   resolveHdFilmDelisiByIdentity,

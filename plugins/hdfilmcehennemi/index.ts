@@ -17,6 +17,7 @@ import {
 import {
   dedupeMediaSummaries,
   finalizeStreams,
+  parseRouteId,
   pickBestCandidate,
 } from "./shared/core/plugin-helpers.ts";
 import {
@@ -323,8 +324,8 @@ export default definePlugin({
         const raw = decodeURIComponent(streamId.slice(6));
         pageUrl = raw.startsWith("http") ? raw : `${base}/${raw.replace(/^\/+|\/+$/g, "")}/`;
       } else {
-        const cleanId = streamId.split(":")[0]?.trim() ?? streamId;
-        const identity = await resolveTmdbIdentity(cleanId, "movie");
+        const route = parseRouteId(streamId);
+        const identity = await resolveTmdbIdentity(route.id, "movie");
         if (identity) {
           for (const q of [identity.title, identity.originalTitle].filter(Boolean)) {
             const sr = await this.search!(q, {}, 1);
@@ -342,7 +343,7 @@ export default definePlugin({
           }
         }
         if (!pageUrl) {
-          const slug = await resolveSlugFromTmdb(streamId, base);
+          const slug = await resolveSlugFromTmdb(route.id, base);
           if (slug) pageUrl = `${base}/${slug}/`;
         }
       }
