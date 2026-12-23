@@ -153,6 +153,7 @@ async function extractPageStreams(
   const streams: StreamCandidate[] = [];
   const partsMatch = /let\s+parts\s*=\s*(\[[\s\S]*?\]);/.exec(rawHtml);
   if (partsMatch?.[1]) {
+    let blockedErr: unknown = null;
     try {
       const parts = JSON.parse(partsMatch[1]) as FilmIzlePart[];
       const partTasks: Array<Promise<StreamCandidate[]>> = [];
@@ -179,7 +180,6 @@ async function extractPageStreams(
         }
       }
       if (partTasks.length > 0) {
-        let blockedErr: unknown = null;
         const settled = await Promise.allSettled(partTasks);
         for (const res of settled) {
           if (res.status === "fulfilled") {
@@ -188,12 +188,15 @@ async function extractPageStreams(
             blockedErr = blockedErr ?? res.reason;
           }
         }
-        if (streams.length === 0 && blockedErr) {
-          throw blockedErr;
-        }
       }
-    } catch {
+    } catch (err) {
+      if (isDomainBlockedError(err)) {
+        throw err;
+      }
       // Ignore invalid parts payload
+    }
+    if (streams.length === 0 && blockedErr) {
+      throw blockedErr;
     }
   }
   if (streams.length > 0) return streams;

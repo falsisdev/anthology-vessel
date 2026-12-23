@@ -484,12 +484,20 @@ async function fetchMahsunStream(
     });
     const matches = html ? Array.from(html.matchAll(/["'](https:\/\/andro\.[^"']+\/checklist\/)["']/g)) : [];
     const resolvedBase = matches[matches.length - 1]?.[1];
-    base = resolvedBase ?? "https://andro.evrenesoglu255.click/checklist/";
+    if (!resolvedBase) {
+      cachedMahsunBase = {
+        base: "",
+        at: now - RESOLVER_TTL_MS + RESOLVER_FAILURE_TTL_MS,
+      };
+      return null;
+    }
+    base = resolvedBase;
     cachedMahsunBase = {
       base,
-      at: resolvedBase ? now : now - RESOLVER_TTL_MS + RESOLVER_FAILURE_TTL_MS,
+      at: now,
     };
   }
+  if (!base) return null;
 
   return {
     url: `${base}${channelId}.m3u8`,
@@ -622,13 +630,13 @@ export function findChannelByNativeId(
       return ch;
     }
   }
-  if (searchKey.length >= 2) {
+  if (searchKey.length >= 4) {
     for (const ch of channels) {
       const cid = ultraClean(ch.id);
       const cname = ultraClean(ch.name);
       if (
-        (cname.length >= 3 && (cname.includes(searchKey) || searchKey.includes(cname))) ||
-        (cid.length >= 3 && (cid.includes(searchKey) || searchKey.includes(cid)))
+        (cname.length >= 4 && (cname.includes(searchKey) || searchKey.includes(cname))) ||
+        (cid.length >= 4 && (cid.includes(searchKey) || searchKey.includes(cid)))
       ) {
         return ch;
       }

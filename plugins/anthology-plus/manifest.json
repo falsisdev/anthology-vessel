@@ -9,8 +9,7 @@
   "capabilities": [
     "vod",
     "search",
-    "stream",
-    "subtitles"
+    "stream"
   ],
   "contentTypes": [
     "movie",

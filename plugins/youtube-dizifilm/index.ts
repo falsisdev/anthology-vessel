@@ -85,7 +85,7 @@ async function searchYouTubeMweb(query: string): Promise<Array<{ id: string; tit
       context: {
         client: {
           clientName: "MWEB",
-          clientVersion: "2.20240313.00.00",
+          clientVersion: "2.20250601.00.00",
           hl: "tr",
           gl: "TR",
         },

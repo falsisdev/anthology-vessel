@@ -122,7 +122,8 @@ async function findFilmPage(
         });
         if (body) return { url: pageUrl, body };
       }
-    } catch {
+    } catch (err) {
+      rethrowIfDomainBlocked(err);
       continue;
     }
   }

@@ -130,6 +130,7 @@ export default definePlugin({
           );
         for (const item of sorted.slice(0, 20)) {
           const lang = mapRestLangToIso2(item.ISO639);
+          if (!wantedLangs.has(lang)) continue;
           const format = mapFormat(item.SubFormat);
           const enc = item.SubEncoding?.trim() || "CP1254";
           const payload = encodeURIComponent(
@@ -137,7 +138,9 @@ export default definePlugin({
           );
           const rel = item.MovieReleaseName || item.SubFileName || "OpenSubtitles";
           const dl = Number.parseInt(item.SubDownloadsCnt ?? "0", 10) || 0;
-          const label = `${lang === "tr" ? "Türkçe" : "English"} • ${rel}`;
+          const langLabel =
+            lang === "tr" ? "Türkçe" : lang === "en" ? "English" : lang.toUpperCase();
+          const label = `${langLabel} • ${rel}`;
           if (seenLabels.has(`${lang}:${rel}`)) continue;
           seenLabels.add(`${lang}:${rel}`);
           out.push({
@@ -191,8 +194,16 @@ export default definePlugin({
   async resolveSubtitle(subtitleId: string): Promise<ResolvedSubtitle> {
     if (subtitleId.startsWith("url:")) {
       const url = decodeURIComponent(subtitleId.slice(4));
+      const cleanPath = url.split("?")[0]?.toLowerCase() ?? "";
+      const detectedFmt = cleanPath.endsWith(".vtt")
+        ? "vtt"
+        : cleanPath.endsWith(".ass")
+          ? "ass"
+          : cleanPath.endsWith(".ssa")
+            ? "ssa"
+            : "srt";
       return {
-        format: "srt",
+        format: mapFormat(detectedFmt),
         source: { kind: "url", url },
       };
     }
@@ -222,6 +233,9 @@ export default definePlugin({
           format,
           source: { kind: "inline_content", content },
         };
+      }
+      if (isGzip) {
+        throw new Error("Sıkıştırılmış altyazı açılamadı (archive modülü kullanılamıyor).");
       }
 
       return {

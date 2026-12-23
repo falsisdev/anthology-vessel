@@ -103,6 +103,31 @@ export async function resolveYouTubeInnertube(
     );
   }
 
+  // Fallback to adaptive MP4 formats when muxed formats only provide low resolution (e.g. 360p)
+  const adaptiveFormats = (data.streamingData as { adaptiveFormats?: typeof data.streamingData.formats }).adaptiveFormats ?? [];
+  const hasHd = streams.some((s) => /1080|720|1440|2160|4k/i.test(s.quality ?? ""));
+  if (!hasHd) {
+    const hdAdaptive = adaptiveFormats
+      .filter((f) => Boolean(f.url) && (f.mimeType ?? "").includes("video/mp4") && (f.height ?? 0) >= 720)
+      .sort((a, b) => (b.height ?? 0) - (a.height ?? 0))
+      .slice(0, 2);
+    for (const fmt of hdAdaptive) {
+      if (!fmt.url) continue;
+      const q = fmt.qualityLabel || (fmt.height ? `${fmt.height}p` : "1080p");
+      streams.push(
+        createStream({
+          url: fmt.url,
+          kind: "mp4",
+          quality: q,
+          label: `${sourceLabel} • ${q} (Video)`,
+          audioType: "original",
+          language: "tr",
+          headers: ytHeaders,
+        }),
+      );
+    }
+  }
+
   if (streams.length === 0) return null;
 
   return {

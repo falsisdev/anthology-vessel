@@ -272,16 +272,6 @@ export default definePlugin({
         title: txt || `${e}. Bölüm`,
       });
     }
-    if (episodes.length === 0) {
-      for (let e = 1; e <= 5; e++) {
-        episodes.push({
-          streamId: `yt:${encodeURIComponent(title)}:1:${e}`,
-          season: 1,
-          episode: e,
-          title: `${e}. Bölüm`,
-        });
-      }
-    }
     episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
     return {
       nativeId,
