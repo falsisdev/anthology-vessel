@@ -140,17 +140,27 @@ async function resolveAnizmPlayerPage(vidUrl: string, base: string): Promise<Str
     }
   }
 
-  for (const m of playerHtml.matchAll(/(?:src|data-src|href)=["']([^"']*(?:ok\.ru\/videoembed|video\.sibnet\.ru)[^"']+)["']/gi)) {
-    if (m[1]) {
-      tasks.push(
-        extractByEmbedUrl(m[1], {
-          sourceLabel: "Anizm",
-          audioType: "sub",
-          language: "ja",
-          referer: `${base}/`,
-        }),
-      );
-    }
+  const embedUrls = new Set<string>();
+  const metaRefresh = /http-equiv=["']refresh["'][^>]*content=["'][^"']*url=['"]?([^'">\s]+)['"]?/i.exec(
+    playerHtml,
+  );
+  if (metaRefresh?.[1]) {
+    embedUrls.add(metaRefresh[1].trim());
+  }
+  for (const m of playerHtml.matchAll(
+    /(?:src|data-src|href)=["']([^"']*(?:vidmoly\.|anizmplayer\.|ok\.ru\/videoembed|video\.sibnet\.ru|mail\.ru\/video|dailymotion\.com|mp4upload\.com|yourupload\.com|sendvid\.com)[^"']+)["']/gi,
+  )) {
+    if (m[1]) embedUrls.add(m[1].trim());
+  }
+  for (const embedUrl of embedUrls) {
+    tasks.push(
+      extractByEmbedUrl(embedUrl, {
+        sourceLabel: "Anizm",
+        audioType: "sub",
+        language: "ja",
+        referer: `${base}/`,
+      }),
+    );
   }
   if (tasks.length === 0) return [];
   const resolved = await Promise.all(tasks);
@@ -408,15 +418,22 @@ export default definePlugin({
             }),
           );
 
+          const preferredHostRe = /vidmoly|aincrad|anizmplayer|tau|sibnet|ok\.?ru|mail\.?ru|dailymotion|vk|sendvid|mp4upload|yourupload/i;
           const videoTasks: Array<Promise<StreamCandidate[]>> = [];
           for (const { tUrl, tJson } of translatorPayloads) {
-            for (const v of (tJson?.videos ?? []).slice(0, 3)) {
-              if (!v.id) continue;
+            const ranked = [...(tJson?.videos ?? [])]
+              .filter((v) => Boolean(v.id))
+              .sort((a, b) => {
+                const aGood = preferredHostRe.test((a as { name?: string }).name ?? "") ? 1 : 0;
+                const bGood = preferredHostRe.test((b as { name?: string }).name ?? "") ? 1 : 0;
+                return bGood - aGood;
+              });
+            for (const v of ranked.slice(0, 6)) {
               const vUrl = tUrl.replace(/\/cevirmen\/\d+$/, `/video/${v.id}`);
               videoTasks.push(resolveAnizmPlayerPage(vUrl, base));
-              if (videoTasks.length >= 6) break;
+              if (videoTasks.length >= 8) break;
             }
-            if (videoTasks.length >= 6) break;
+            if (videoTasks.length >= 8) break;
           }
           if (videoTasks.length > 0) {
             out.push(...(await Promise.all(videoTasks)).flat());
