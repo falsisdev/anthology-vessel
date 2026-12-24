@@ -593,7 +593,7 @@ export default definePlugin({
           );
         }
         if (!srcRaw || srcRaw.status === 401) {
-          return { streams: [] };
+          throw new Error("Anizium için giriş gerekli. Eklenti ayarlarından hesabınızı bağlayın.");
         }
       }
       if (srcRaw.status < 200 || srcRaw.status >= 300) return { streams: [] };
@@ -644,6 +644,9 @@ export default definePlugin({
       return finalizeStreams(streams);
     } catch (err) {
       rethrowIfDomainBlocked(err);
+      if (err instanceof Error && err.message.includes("giriş gerekli")) {
+        throw err;
+      }
       return { streams: [] };
     }
   },

@@ -251,8 +251,9 @@ export default definePlugin({
       if (seen.has(full)) continue;
       seen.add(full);
       const parsed = parseSeasonEpisode(full, 1) ?? parseSeasonEpisode(a.text(), 1);
-      const s = parsed?.season ?? 1;
-      const e = parsed?.episode ?? episodes.length + 1;
+      if (!parsed) continue;
+      const s = parsed.season;
+      const e = parsed.episode;
       episodes.push({
         streamId: `ep:${encodeURIComponent(full)}`,
         season: s,

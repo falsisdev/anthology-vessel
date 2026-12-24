@@ -406,7 +406,7 @@ export default definePlugin({
           ).map((m) => m[1]!);
 
           const translatorPayloads = await Promise.all(
-            transMatches.slice(0, 3).map(async (rawTUrl) => {
+            transMatches.slice(0, 6).map(async (rawTUrl) => {
               const tUrl = rawTUrl.replace(/^https?:\/\/anizm\.net\b/i, base);
               return {
                 tUrl,
